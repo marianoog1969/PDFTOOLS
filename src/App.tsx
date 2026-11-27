@@ -7,6 +7,7 @@ import FormularioPdf from "./FormularioPdf";
 import LotesPdf from "./LotesPdf";
 import Visor from "./Visor";
 import AboutDialog from "./AboutDialog";
+import Splash from "./Splash";
 import DonateButton from "./DonateButton";
 import Paleta, { type ItemPaleta } from "./Paleta";
 import ColaArchivos, { type ArchivoCola } from "./ColaArchivos";
@@ -142,6 +143,12 @@ export default function App() {
     if (tipo === "err") avisar({ tipo: "err", titulo: "No se pudo completar", texto: texto.length > 220 ? texto.slice(0, 220) + "…" : texto });
     invoke("escribir_log", { linea: `${fechaLocal()} ${hora} [${tag}] ${texto}`, fecha: fechaLocal() }).catch(() => {});
   }
+
+  // Pantalla de inicio: visible al menos 1 s y después se desvanece
+  const [minDone, setMinDone] = useState(false);
+  const [splashGone, setSplashGone] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setMinDone(true), 1000); return () => clearTimeout(t); }, []);
+  useEffect(() => { if (!minDone) return; const t = setTimeout(() => setSplashGone(true), 450); return () => clearTimeout(t); }, [minDone]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -520,6 +527,7 @@ export default function App() {
 
   return (
     <div className="shell">
+      {!splashGone && <Splash leaving={minDone} />}
       <div className="cabecera">
         <div className="marca">
           <LogoApp tam={30} />

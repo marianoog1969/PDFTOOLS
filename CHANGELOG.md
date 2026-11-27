@@ -1,5 +1,8 @@
 # Changelog — PDF Tool
 
+## 3.12.2
+- **Pantalla de inicio (splash)** igual que la de Sellador PDF: logo, nombre, versión y barra de carga. Se ve desde el primer instante (antes de cargar el JavaScript) y se desvanece al estar lista la ventana.
+
 ## 3.12.1
 - Arranque más rápido: la limpieza de carpetas temporales antiguas y la anotación de inicio en el log ya no bloquean la apertura de la ventana (en una unidad de red listar la carpeta del programa tardaba).
 
