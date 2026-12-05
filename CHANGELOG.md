@@ -1,5 +1,8 @@
 # Changelog — PDF Tool
 
+## 3.13.1
+- Corregido: en «Recientes» el texto de páginas y tamaño se partía en varias líneas.
+
 ## 3.13.0
 - **Siguiente paso**: tras una operación, la tarjeta de resultado ofrece «→ Comprimir», «→ OCR» y «→ Marca de agua» con el PDF recién generado ya cargado.
 - **Recientes** (portada): ahora muestran páginas y tamaño de cada PDF.

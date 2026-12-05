@@ -1914,7 +1914,9 @@ button:focus-visible, [tabindex]:focus-visible {
 /* Soltar archivos sobre un elemento del menú lateral */
 .lateral-item.soltar { background: var(--blue-soft); outline: 2px dashed var(--blue); outline-offset: -2px; }
 /* Recientes: páginas y tamaño */
-.reciente-meta { font-size: var(--fs-xs, 11px); color: var(--text-muted); font-family: var(--mono); }
+.reciente-meta { grid-column: 2; font-size: var(--fs-xs, 11px); color: var(--text-muted); font-family: var(--mono); white-space: nowrap; }
+.reciente:has(.reciente-meta) { grid-template-rows: auto auto auto; }
+.reciente:has(.reciente-meta) .reciente-pdf { grid-row: 1 / 4; }
 /* «Ver todas» en la portada */
 .inicio-ver-todas { display: block; margin: 12px auto 0; border: 0; background: transparent; color: var(--blue); font-weight: 600; cursor: pointer; padding: 6px 12px; border-radius: 6px; }
 .inicio-ver-todas:hover { background: var(--hover); }
