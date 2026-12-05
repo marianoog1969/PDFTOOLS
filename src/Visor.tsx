@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import VisorPdf from "./VisorPdf";
 import AnotadorPdf, { type Anot } from "./AnotadorPdf";
 import { I } from "./Icono";
-import { aRango } from "./util";
+import { aRango, formatoTamano } from "./util";
 import { avisar, confirmar } from "./Avisos";
 
 interface InfoPdf { paginas: number; protegido: boolean; corrupto: boolean; error?: string; tamano_bytes: number; }
@@ -42,6 +42,7 @@ interface Props {
   manejarError: (e: unknown) => void;
   historial: (operacion: "organizar" | "anotar", archivo: string, resultado: string) => void;
   recientes: string[];
+  infoRecientes?: Record<string, { paginas: number; tamano_bytes: number }>;
   alGenerar: (ruta: string) => void;         // un resultado nuevo (alimenta la tarjeta «Último resultado»)
   alAbrir: (ruta: string) => void;           // se llama al abrir una pestaña (para «recientes»)
   abrirReciente: (ruta: string) => void;
@@ -60,6 +61,7 @@ let idBlanca = 100000;
 function saludo() { const h = new Date().getHours(); return h < 6 ? "Buenas noches" : h < 14 ? "Buenos días" : h < 21 ? "Buenas tardes" : "Buenas noches"; }
 
 export default function Visor(P: Props) {
+  const [verTodas, setVerTodas] = useState(false);
   const [docs, setDocs] = useState<Doc[]>([]);
   const [activa, setActiva] = useState<string | null>(null);
   const [tam, setTamEstado] = useState<number>(() => { try { const v = parseInt(localStorage.getItem("pdftool_tam_mini") ?? "", 10); return v >= 50 && v <= 400 ? v : 100; } catch { return 100; } });
@@ -482,6 +484,7 @@ export default function Visor(P: Props) {
                   <button key={r} className="reciente" onClick={() => P.abrirReciente(r)} title={r}>
                     <span className="reciente-pdf">PDF</span><span className="reciente-nombre">{P.nombreArchivo(r)}</span>
                     <span className="reciente-ruta">{r.slice(0, Math.max(0, r.length - P.nombreArchivo(r).length - 1))}</span>
+                    {P.infoRecientes?.[r] && P.infoRecientes[r].paginas > 0 && <span className="reciente-meta">{P.infoRecientes[r].paginas} pág. · {formatoTamano(P.infoRecientes[r].tamano_bytes)}</span>}
                   </button>
                 ))}
               </div>
@@ -489,7 +492,7 @@ export default function Visor(P: Props) {
           )}
           <div className="inicio-subtit">Herramientas</div>
           <div className="inicio-rejilla">
-            {P.herramientas.map((h) => (
+            {(verTodas ? P.herramientas : P.herramientas.slice(0, 8)).map((h) => (
               <button key={h.id} className="inicio-tarjeta" onClick={() => P.irHerramienta(h.id)}>
                 <span className="inicio-icono">{h.icono}</span>
                 <span className="inicio-titulo">{h.etiqueta}</span>
@@ -497,6 +500,7 @@ export default function Visor(P: Props) {
               </button>
             ))}
           </div>
+          {P.herramientas.length > 8 && <button className="inicio-ver-todas" onClick={() => setVerTodas((v) => !v)}>{verTodas ? "Ver menos" : `Ver todas (${P.herramientas.length})`}</button>}
         </div>
       </div>
     );

@@ -238,7 +238,7 @@ export default function LotesPdf({ alGenerar, registrar, zona }: PropsHerramient
         </div>
       </details>
 
-      <div className="ed-fila">
+      <div className="ed-fila lotes-ejecutar">
         <button className="primario azul" onClick={ejecutar} disabled={!puede}>{corriendo ? "Procesando…" : `Procesar ${entradas.length || ""} archivo(s)`}</button>
         {corriendo && <button className="secundario" onClick={() => { invoke("cancelar_operacion").catch(() => {}); }}>Cancelar</button>}
         {salida && res && <button className="secundario" onClick={() => { invoke("abrir_carpeta", { ruta: salida }).catch(() => {}); }}>Abrir carpeta de salida</button>}

@@ -1,5 +1,13 @@
 # Changelog — PDF Tool
 
+## 3.13.0
+- **Siguiente paso**: tras una operación, la tarjeta de resultado ofrece «→ Comprimir», «→ OCR» y «→ Marca de agua» con el PDF recién generado ya cargado.
+- **Recientes** (portada): ahora muestran páginas y tamaño de cada PDF.
+- **Soltar archivos sobre el menú lateral**: al arrastrar PDF/imágenes encima de una herramienta se abre esa herramienta con los archivos cargados (se resalta al pasar).
+- **Portada**: solo se muestran las 8 primeras herramientas, con «Ver todas».
+- **Lotes**: el botón «Procesar» queda fijo abajo, siempre a la vista.
+- **Botones de quitar (×)** y flechas de las listas: más contraste y área de clic mayor.
+
 ## 3.12.2
 - **Pantalla de inicio (splash)** igual que la de Sellador PDF: logo, nombre, versión y barra de carga. Se ve desde el primer instante (antes de cargar el JavaScript) y se desvanece al estar lista la ventana.
 

@@ -1520,7 +1520,7 @@ button.peligro:hover { filter: brightness(1.1); }
 .ed-paso-cab button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
 .ed-paso-cab button:disabled { opacity: .35; }
 .ed-prog-barra { height: 6px; border-radius: 999px; background: var(--hover); overflow: hidden; margin-bottom: 4px; }
-.ed-prog-barra > div { height: 100%; background: var(--primary, #2563eb); transition: width .2s; }
+.ed-prog-barra > div { height: 100%; background: var(--blue); transition: width .2s; }
 .ed-campo { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; }
 .ed-etq { font-size: 12px; color: var(--text-2); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed-radios { display: flex; flex-direction: column; gap: 4px; }
@@ -1905,3 +1905,20 @@ button:focus-visible, [tabindex]:focus-visible {
 /* Botón de la zona de soltar desactivado (p. ej. sin Office): que se note */
 .zona-soltar button:disabled { opacity: .45; cursor: not-allowed; }
 .acerca-botones button.primario { flex: 0 0 auto; width: auto; min-width: 0; }
+
+
+/* ════════════ 3.13 · mejoras de UX/UI ════════════ */
+/* Botones de quitar: más visibles y con área de clic mayor */
+.quitar { color: var(--text-muted); font-size: 17px; min-width: 28px; min-height: 28px; display: inline-flex; align-items: center; justify-content: center; }
+.cola-fila button { min-width: 28px; min-height: 28px; }
+/* Soltar archivos sobre un elemento del menú lateral */
+.lateral-item.soltar { background: var(--blue-soft); outline: 2px dashed var(--blue); outline-offset: -2px; }
+/* Recientes: páginas y tamaño */
+.reciente-meta { font-size: var(--fs-xs, 11px); color: var(--text-muted); font-family: var(--mono); }
+/* «Ver todas» en la portada */
+.inicio-ver-todas { display: block; margin: 12px auto 0; border: 0; background: transparent; color: var(--blue); font-weight: 600; cursor: pointer; padding: 6px 12px; border-radius: 6px; }
+.inicio-ver-todas:hover { background: var(--hover); }
+/* Siguiente paso tras una operación */
+.res-siguiente { border-style: dashed; color: var(--blue); font-weight: 600; }
+/* Lotes: el botón de procesar queda siempre a la vista */
+.lotes-ejecutar { position: sticky; bottom: 0; z-index: 5; background: var(--card); padding: 10px 0; margin-top: 8px; border-top: 1px solid var(--border); }

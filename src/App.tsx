@@ -68,6 +68,24 @@ export default function App() {
   const [estadoVisor, setEstadoVisor] = useState<{ ruta: string; nombre: string; paginas: number; cambios: boolean; modo: string } | null>(null);
   const [impresion, setImpresion] = useState<Omit<PropsImprimir, "cerrar" | "registrar"> | null>(null);
   const [ultimaSalida, setUltimaSalida] = useState<string | null>(null);
+  // Páginas y tamaño de los PDF recientes (se consultan una sola vez por archivo, en segundo plano)
+  const [infoRecientes, setInfoRecientes] = useState<Record<string, { paginas: number; tamano_bytes: number }>>({});
+  useEffect(() => {
+    const faltan = recientes.filter((r) => esPdf(r) && !(r in infoRecientes));
+    if (!faltan.length) return;
+    let vivo = true;
+    (async () => {
+      for (const r of faltan) {
+        try {
+          const i = await invoke<InfoPdf>("comprobar_pdf", { ruta: r });
+          if (vivo && !i.corrupto) setInfoRecientes((p) => ({ ...p, [r]: { paginas: i.paginas, tamano_bytes: i.tamano_bytes } }));
+          else if (vivo) setInfoRecientes((p) => ({ ...p, [r]: { paginas: 0, tamano_bytes: 0 } }));
+        } catch { if (vivo) setInfoRecientes((p) => ({ ...p, [r]: { paginas: 0, tamano_bytes: 0 } })); }
+      }
+    })();
+    return () => { vivo = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo cuando cambia la lista de recientes
+  }, [recientes]);
   useEffect(() => {
     if (!ultimaSalida) return;
     const ruta = ultimaSalida;
@@ -221,7 +239,10 @@ export default function App() {
       const rutas = todas.filter(admite);
       const ignorados = todas.length - rutas.length;
       if (ignorados > 0) anotar("info", `${ignorados} archivo(s) ignorado(s): solo se aceptan ${zona === "imagenes" ? "imágenes" : zona === "office" ? "documentos de Office" : zona === "lotes" ? "PDF y documentos de Office" : "PDF"} aquí`);
-      if (rutas.length) enviarAZona(zona, rutas);
+      if (rutas.length) {
+        if (zona !== herramientaRef.current) setHerramienta(zona); // soltar sobre un elemento del menú lateral abre esa herramienta
+        enviarAZona(zona, rutas);
+      }
     });
     return () => { promesa.then((c) => c()); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- se vuelve a suscribir solo si cambia si hay algo en proceso
@@ -569,7 +590,7 @@ export default function App() {
               const ocupada = zonaProcesando === h.id;
               const pendientes = (ZONAS_TRABAJO as string[]).includes(h.id) ? estadosZona[h.id as ZonaTrabajo].pendientes : 0;
               return (
-                <button key={h.id} className={`lateral-item${herramienta === h.id ? " activa" : ""}`} onClick={() => setHerramienta(h.id)}
+                <button key={h.id} data-zona={h.id} className={`lateral-item${herramienta === h.id ? " activa" : ""}${zonaActiva === h.id && herramienta !== h.id ? " soltar" : ""}`} onClick={() => setHerramienta(h.id)}
                   title={`${h.etiqueta} — ${h.desc}`} aria-current={herramienta === h.id ? "page" : undefined}>
                   {h.icono}<span className="lateral-txt">{h.etiqueta}</span>
                   {ocupada ? <i className="lateral-ocupada" aria-label="Procesando" /> : pendientes > 0 ? <b className="lateral-cuenta" aria-label={`${pendientes} en espera`}>{pendientes}</b> : null}
@@ -596,7 +617,7 @@ export default function App() {
           rutaDisponible={rutaDisponible} rutaConSufijo={rutaConSufijo} nombreArchivo={nombreArchivo}
           log={anotar} manejarError={manejarErrorGs}
           historial={(operacion, archivo, resultado) => guardarEnHistorial({ operacion, archivos: [archivo], resultado, ok: true })}
-          recientes={recientes} alAbrir={anadirReciente} alEstado={setEstadoVisor} imprimir={(r, c, pags) => pedirImpresion(r, c, pags)} alGenerar={(r) => { setUltimaSalida(r); anadirReciente(r); }} abrirReciente={(r) => abrirEnVisor([r])} borrarRecientes={borrarRecientes}
+          recientes={recientes} infoRecientes={infoRecientes} alAbrir={anadirReciente} alEstado={setEstadoVisor} imprimir={(r, c, pags) => pedirImpresion(r, c, pags)} alGenerar={(r) => { setUltimaSalida(r); anadirReciente(r); }} abrirReciente={(r) => abrirEnVisor([r])} borrarRecientes={borrarRecientes}
         />
       </div>
       {(() => {
@@ -723,6 +744,12 @@ export default function App() {
               ? <button className="res-principal" onClick={() => abrirEnVisor([ultimaSalida])}>Ver en el visor</button>
               : <button className="res-principal" onClick={abrirSalidaExterna}>Abrir</button>}
             {ultimaSalida.toLowerCase().endsWith(".pdf") && <button onClick={() => pedirImpresion(ultimaSalida)}><I n="printer" s={15} /> Imprimir</button>}
+            {ultimaSalida.toLowerCase().endsWith(".pdf") && (["comprimir", "ocr", "marca"] as Zona[]).filter((z) => z !== herramienta).map((z) => (
+              <button key={z} className="res-siguiente" title={`Siguiente paso: enviar este PDF a «${HERRAMIENTAS.find((h) => h.id === z)?.etiqueta}»`}
+                onClick={() => { const r = ultimaSalida; setHerramienta(z); setTimeout(() => enviarAZona(z, [r]), 0); }}>
+                → {HERRAMIENTAS.find((h) => h.id === z)?.etiqueta}
+              </button>
+            ))}
             <button onClick={abrirCarpetaSalida}><SvgCarpeta /> Abrir carpeta</button>
             {ultimaSalida.toLowerCase().endsWith(".pdf") && <button onClick={abrirSalidaExterna} title="Abrir con el programa predeterminado de Windows">Abrir con…</button>}
             <button onClick={() => { navigator.clipboard?.writeText(ultimaSalida).then(() => anotar("info", "Ruta copiada al portapapeles")).catch(() => {}); }}>Copiar ruta</button>
