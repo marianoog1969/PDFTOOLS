@@ -144,6 +144,28 @@ pub fn anadir(doc: &mut Document, lista: &[&Anotacion], autor: &str, fecha_pdf: 
         // Tamaño del sello en puntos, orientado como se ve
         let (ancho, alto) = ((an.w * dw).max(4.0), (an.h * dh).max(4.0));
         let texto = an.texto.clone().unwrap_or_default();
+        let ang = (rot as f64).to_radians();
+        let (cs, sn) = (ang.cos().round(), ang.sin().round());
+        let matriz = Object::Array([cs, sn, -sn, cs, 0.0, 0.0].iter().map(|v| Object::Real(*v as f32)).collect());
+
+        if let Some(id) = an.imagen.as_deref().filter(|i| !i.is_empty()) {
+            // Sello escaneado: la imagen (con su transparencia) ocupa todo el cuadro
+            let ruta = crate::biblioteca_sellos::ruta_png(id)?;
+            let im_id = anadir_imagen(doc, &ruta)?;
+            let mut xo = Dictionary::new(); xo.set("ImSello", Object::Reference(im_id));
+            let mut rec = Dictionary::new(); rec.set("XObject", Object::Dictionary(xo));
+            let mut ap = Dictionary::new();
+            ap.set("Type", Object::Name(b"XObject".to_vec()));
+            ap.set("Subtype", Object::Name(b"Form".to_vec()));
+            ap.set("BBox", Object::Array(vec![Object::Integer(0), Object::Integer(0), Object::Real(ancho as f32), Object::Real(alto as f32)]));
+            ap.set("Matrix", matriz);
+            ap.set("Resources", Object::Dictionary(rec));
+            let contenido = format!("q {} 0 0 {} 0 0 cm /ImSello Do Q\n", f(ancho), f(alto));
+            let ap_id = doc.add_object(Stream::new(ap, contenido.into_bytes()));
+            let nombre = if texto.trim().is_empty() { "Sello".to_string() } else { texto.clone() };
+            anotacion(doc, page_id, rect, ap_id, "PDFToolImagen", &nombre, autor, fecha_pdf, None)?;
+            continue;
+        }
 
         let mut gs = Dictionary::new();
         gs.set("Type", Object::Name(b"ExtGState".to_vec()));
@@ -161,42 +183,75 @@ pub fn anadir(doc: &mut Document, lista: &[&Anotacion], autor: &str, fecha_pdf: 
         ap.set("Subtype", Object::Name(b"Form".to_vec()));
         ap.set("BBox", Object::Array(vec![Object::Integer(0), Object::Integer(0), Object::Real(ancho as f32), Object::Real(alto as f32)]));
         // Girado como la página para que se lea derecho tal como se ve
-        let ang = (rot as f64).to_radians();
-        let (cs, sn) = (ang.cos().round(), ang.sin().round());
-        ap.set("Matrix", Object::Array([cs, sn, -sn, cs, 0.0, 0.0].iter().map(|v| Object::Real(*v as f32)).collect()));
+        ap.set("Matrix", matriz);
         ap.set("Resources", Object::Dictionary(rec));
         let contenido = apariencia(ancho, alto, &texto, an.linea.as_deref(), an.color);
         let ap_id = doc.add_object(Stream::new(ap, contenido.into_bytes()));
 
-        let mut apd = Dictionary::new(); apd.set("N", Object::Reference(ap_id));
-        let mut a = Dictionary::new();
-        a.set("Type", Object::Name(b"Annot".to_vec()));
-        a.set("Subtype", Object::Name(b"Stamp".to_vec()));
-        a.set("Rect", Object::Array(rect.iter().map(|v| Object::Real(*v as f32)).collect()));
-        a.set("Name", Object::Name(nombre_estandar(&texto).as_bytes().to_vec()));
         let detalle = match an.linea.as_deref().map(str::trim) { Some(l) if !l.is_empty() => format!("{texto} · {l}"), _ => texto.clone() };
-        a.set("Contents", texto_pdf(&detalle));
-        if !autor.is_empty() { a.set("T", texto_pdf(autor)); }
-        a.set("M", Object::String(fecha_pdf.as_bytes().to_vec(), StringFormat::Literal));
-        a.set("CreationDate", Object::String(fecha_pdf.as_bytes().to_vec(), StringFormat::Literal));
-        a.set("F", Object::Integer(4)); // imprimir
-        a.set("C", Object::Array(an.color.iter().map(|v| Object::Real(*v as f32)).collect()));
-        a.set("P", Object::Reference(page_id));
-        a.set("AP", Object::Dictionary(apd));
-        let a_id = doc.add_object(Object::Dictionary(a));
-
-        // Añadir a /Annots de la página (puede ser un array directo o una referencia)
-        let actual = doc.get_object(page_id).ok().and_then(|o| o.as_dict().ok()).and_then(|d| d.get(b"Annots").ok().cloned());
-        match actual {
-            Some(Object::Reference(id)) => {
-                if let Ok(Object::Array(arr)) = doc.get_object_mut(id) { arr.push(Object::Reference(a_id)); }
-                else { poner_annots(doc, page_id, vec![Object::Reference(a_id)])?; }
-            }
-            Some(Object::Array(mut arr)) => { arr.push(Object::Reference(a_id)); poner_annots(doc, page_id, arr)?; }
-            _ => poner_annots(doc, page_id, vec![Object::Reference(a_id)])?,
-        }
+        anotacion(doc, page_id, rect, ap_id, nombre_estandar(&texto), &detalle, autor, fecha_pdf, Some(an.color))?;
     }
     Ok(())
+}
+
+/// Crea la anotación /Stamp con su apariencia y la añade a /Annots de la página.
+#[allow(clippy::too_many_arguments)]
+fn anotacion(doc: &mut Document, page_id: ObjectId, rect: [f64; 4], ap_id: ObjectId, nombre: &str, detalle: &str,
+             autor: &str, fecha_pdf: &str, color: Option<[f64; 3]>) -> Result<(), String> {
+    let mut apd = Dictionary::new(); apd.set("N", Object::Reference(ap_id));
+    let mut a = Dictionary::new();
+    a.set("Type", Object::Name(b"Annot".to_vec()));
+    a.set("Subtype", Object::Name(b"Stamp".to_vec()));
+    a.set("Rect", Object::Array(rect.iter().map(|v| Object::Real(*v as f32)).collect()));
+    a.set("Name", Object::Name(nombre.as_bytes().to_vec()));
+    a.set("Contents", texto_pdf(detalle));
+    if !autor.is_empty() { a.set("T", texto_pdf(autor)); }
+    a.set("M", Object::String(fecha_pdf.as_bytes().to_vec(), StringFormat::Literal));
+    a.set("CreationDate", Object::String(fecha_pdf.as_bytes().to_vec(), StringFormat::Literal));
+    a.set("F", Object::Integer(4)); // imprimir
+    if let Some(c) = color { a.set("C", Object::Array(c.iter().map(|v| Object::Real(*v as f32)).collect())); }
+    a.set("P", Object::Reference(page_id));
+    a.set("AP", Object::Dictionary(apd));
+    let a_id = doc.add_object(Object::Dictionary(a));
+
+    // Añadir a /Annots de la página (puede ser un array directo o una referencia)
+    let actual = doc.get_object(page_id).ok().and_then(|o| o.as_dict().ok()).and_then(|d| d.get(b"Annots").ok().cloned());
+    match actual {
+        Some(Object::Reference(id)) => {
+            if let Ok(Object::Array(arr)) = doc.get_object_mut(id) { arr.push(Object::Reference(a_id)); }
+            else { poner_annots(doc, page_id, vec![Object::Reference(a_id)])?; }
+        }
+        Some(Object::Array(mut arr)) => { arr.push(Object::Reference(a_id)); poner_annots(doc, page_id, arr)?; }
+        _ => poner_annots(doc, page_id, vec![Object::Reference(a_id)])?,
+    }
+    Ok(())
+}
+
+/// Imagen PNG (RGBA) como XObject /Image RGB + /SMask con la transparencia (comprimidos).
+fn anadir_imagen(doc: &mut Document, ruta: &std::path::Path) -> Result<ObjectId, String> {
+    let im = image::open(ruta).map_err(|e| format!("No se pudo leer la imagen del sello: {e}"))?.to_rgba8();
+    let (w, h) = im.dimensions();
+    let mut rgb = Vec::with_capacity((w * h * 3) as usize);
+    let mut alfa = Vec::with_capacity((w * h) as usize);
+    for p in im.pixels() { rgb.extend_from_slice(&p.0[..3]); alfa.push(p.0[3]); }
+    let base = |cs: &[u8]| {
+        let mut d = Dictionary::new();
+        d.set("Type", Object::Name(b"XObject".to_vec()));
+        d.set("Subtype", Object::Name(b"Image".to_vec()));
+        d.set("Width", Object::Integer(w as i64));
+        d.set("Height", Object::Integer(h as i64));
+        d.set("ColorSpace", Object::Name(cs.to_vec()));
+        d.set("BitsPerComponent", Object::Integer(8));
+        d
+    };
+    let mut sm = Stream::new(base(b"DeviceGray"), alfa);
+    sm.compress().map_err(|e| e.to_string())?;
+    let sm_id = doc.add_object(sm);
+    let mut d = base(b"DeviceRGB");
+    d.set("SMask", Object::Reference(sm_id));
+    let mut st = Stream::new(d, rgb);
+    st.compress().map_err(|e| e.to_string())?;
+    Ok(doc.add_object(st))
 }
 
 fn poner_annots(doc: &mut Document, page_id: ObjectId, arr: Vec<Object>) -> Result<(), String> {
@@ -253,7 +308,7 @@ mod tests {
             if !std::path::Path::new(&ruta).exists() { eprintln!("sin {ruta}: se omite"); continue; }
             let a = Anotacion {
                 pagina: 1, tipo: "sello".into(), x: 0.55, y: 0.05, w: 0.38, h: 0.09,
-                texto: Some("APROBADO".into()), linea: Some("Mariano · 13/12/2026 00:15".into()), tam: None, color: [0.1, 0.5, 0.2],
+                texto: Some("APROBADO".into()), linea: Some("Mariano · 13/12/2026 00:15".into()), imagen: None, tam: None, color: [0.1, 0.5, 0.2],
             };
             let b = Anotacion { y: 0.2, h: 0.06, texto: Some("Vº Bº".into()), linea: None, color: [0.1, 0.25, 0.75], ..a.clone() };
             let salida = format!("/tmp/muestras/{nombre}_sello.pdf");
@@ -265,5 +320,35 @@ mod tests {
             let png = crate::render::pagina(&salida, 1, 72).unwrap();
             std::fs::write(format!("/tmp/muestras/{nombre}_sello.png"), png).unwrap();
         }
+    }
+
+    /// Importa un "escaneo" (sello azul sobre blanco), lo estampa y lo dibuja con hayro.
+    #[test]
+    fn sello_escaneado() {
+        let ruta = "/tmp/muestras/normal.pdf";
+        if !std::path::Path::new(ruta).exists() { eprintln!("sin {ruta}: se omite"); return; }
+        let datos = std::env::temp_dir().join("pdftool_test_datos");
+        let _ = std::fs::remove_dir_all(&datos);
+        crate::biblioteca_sellos::iniciar(datos.clone());
+        let mut im = image::RgbaImage::from_pixel(300, 150, image::Rgba([250, 250, 248, 255]));
+        for x in 0..300u32 { for y in 0..150u32 {
+            let (dx, dy) = (x as f64 - 150.0, (y as f64 - 75.0) * 2.0);
+            let r = (dx * dx + dy * dy).sqrt();
+            if (120.0..135.0).contains(&r) || (x > 60 && x < 240 && y > 65 && y < 85) { im.put_pixel(x, y, image::Rgba([30, 50, 170, 255])); }
+        } }
+        let png = std::env::temp_dir().join("escaneo_test.png");
+        im.save(&png).unwrap();
+        let item = crate::biblioteca_sellos::importar(&png, "Sello CIS", "sello", "auto").unwrap();
+        assert!(item.id.starts_with("p:"));
+        assert_eq!(crate::biblioteca_sellos::listar().len(), 1);
+        let a = Anotacion {
+            pagina: 1, tipo: "sello".into(), x: 0.5, y: 0.3, w: 0.35, h: 0.12,
+            texto: Some("Sello CIS".into()), linea: None, imagen: Some(item.id.clone()), tam: None, color: [0.0, 0.0, 0.0],
+        };
+        crate::anotaciones::aplicar(ruta, "/tmp/muestras/normal_escaneo.pdf", &[a]).unwrap();
+        let png = crate::render::pagina("/tmp/muestras/normal_escaneo.pdf", 1, 72).unwrap();
+        std::fs::write("/tmp/muestras/normal_escaneo.png", png).unwrap();
+        crate::biblioteca_sellos::borrar(&item.id).unwrap();
+        assert!(crate::biblioteca_sellos::listar().is_empty());
     }
 }

@@ -21,6 +21,7 @@ mod sondeo;
 mod office;
 mod render;
 mod sellos;
+mod biblioteca_sellos;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -1785,6 +1786,23 @@ async fn vista_previa_formulario(entrada: String, valores: std::collections::Has
     }).await.map_err(|e| e.to_string())?
 }
 
+// ───────────────────── Sellos escaneados (biblioteca) ─────────────────────
+
+#[tauri::command]
+async fn sellos_imagen() -> Vec<biblioteca_sellos::ItemSello> {
+    tauri::async_runtime::spawn_blocking(biblioteca_sellos::listar).await.unwrap_or_default()
+}
+#[tauri::command]
+async fn vista_previa_sello_imagen(ruta: String, modo: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || biblioteca_sellos::vista_previa(std::path::Path::new(&ruta), &modo)).await.map_err(|e| e.to_string())?
+}
+#[tauri::command]
+async fn importar_sello_imagen(ruta: String, nombre: String, tipo: String, modo: String) -> Result<biblioteca_sellos::ItemSello, String> {
+    tauri::async_runtime::spawn_blocking(move || biblioteca_sellos::importar(std::path::Path::new(&ruta), &nombre, &tipo, &modo)).await.map_err(|e| e.to_string())?
+}
+#[tauri::command]
+fn borrar_sello_imagen(id: String) -> Result<(), String> { biblioteca_sellos::borrar(&id) }
+
 // ───────────────────── Lotes y perfiles ─────────────────────
 
 /// Lista los PDF de una carpeta (opcionalmente con subcarpetas), ordenados. `excluir`: carpeta que no se recorre (la de salida).
@@ -2201,7 +2219,8 @@ pub fn run() {
     tauri::Builder::default()
         .manage(EstadoApp::default())
         .plugin(tauri_plugin_dialog::init())
-        .setup(|_app| {
+        .setup(|app| {
+            if let Ok(d) = app.path().app_data_dir() { biblioteca_sellos::iniciar(d); }
             // Limpia carpetas temporales huérfanas de ejecuciones anteriores
             // (cierres inesperados, o quedadas de versiones previas con el bug
             // de limpieza tras cancelar OCR).
@@ -2227,6 +2246,10 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            sellos_imagen,
+            vista_previa_sello_imagen,
+            importar_sello_imagen,
+            borrar_sello_imagen,
             combinar_pdfs,
             decorar_pdf,
             vista_previa_decorado,

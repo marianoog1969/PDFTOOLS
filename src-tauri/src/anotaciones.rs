@@ -16,6 +16,9 @@ pub struct Anotacion {
     /// sello: línea de detalle bajo el título ("Mariano · 13/12/2026 10:30"); vacía = sin línea
     #[serde(default)]
     pub linea: Option<String>,
+    /// sello de imagen (escaneado): id de la biblioteca ("p:…" propio, "s:…" de Sellador PDF)
+    #[serde(default)]
+    pub imagen: Option<String>,
     pub tam: Option<f64>,      // texto: alto de fuente como fracción del ANCHO visible
     pub color: [f64; 3],
 }

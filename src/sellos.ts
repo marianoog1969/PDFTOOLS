@@ -93,3 +93,25 @@ export function medidasSello(texto: string, linea: string | null, anchoPag: numb
   ancho = Math.max(ancho, alto * 1.6);
   return { w: Math.min(0.95, ancho / anchoPag), h: Math.min(0.5, alto / altoPag) };
 }
+
+/** Sello o firma escaneado de la biblioteca (propio o de Sellador PDF). */
+export interface ItemSello {
+  id: string;            // "p:…" propio, "s:…" de Sellador PDF
+  nombre: string;
+  tipo: "sello" | "firma" | string;
+  w: number; h: number;  // píxeles de la imagen
+  origen: "pdftool" | "sellador" | string;
+  miniatura: string;     // data URL
+}
+
+/** Tamaño inicial de un sello escaneado como fracción de la página (mantiene la proporción de la imagen). */
+export function medidasImagen(item: Pick<ItemSello, "w" | "h" | "tipo">, anchoPag: number, altoPag: number, escala = 1): { w: number; h: number } {
+  const ref = Math.min(anchoPag, altoPag);
+  const lado = (item.tipo === "firma" ? 0.24 : 0.2) * ref * escala;   // lado mayor del sello en la página
+  const prop = item.h / Math.max(1, item.w);
+  let anchoPt = prop > 1 ? lado / prop : lado;
+  let altoPt = anchoPt * prop;
+  const k = Math.min(1, (0.95 * anchoPag) / anchoPt, (0.5 * altoPag) / altoPt);
+  anchoPt *= k; altoPt *= k;
+  return { w: anchoPt / anchoPag, h: altoPt / altoPag };
+}

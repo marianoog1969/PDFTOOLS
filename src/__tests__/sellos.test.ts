@@ -27,3 +27,14 @@ describe("sellos", () => {
     expect(medidasSello("APROBADO", null, 595, 842, 1.4).w).toBeGreaterThan(medidasSello("APROBADO", null, 595, 842, 1).w);
   });
 });
+
+import { medidasImagen } from "../sellos";
+describe("sellos escaneados", () => {
+  it("mantiene la proporción de la imagen", () => {
+    const { w, h } = medidasImagen({ w: 400, h: 200, tipo: "sello" }, 595, 842);
+    expect((h * 842) / (w * 595)).toBeCloseTo(0.5, 5);
+  });
+  it("la firma sale algo mayor que el sello", () => {
+    expect(medidasImagen({ w: 300, h: 100, tipo: "firma" }, 595, 842).w).toBeGreaterThan(medidasImagen({ w: 300, h: 100, tipo: "sello" }, 595, 842).w);
+  });
+});

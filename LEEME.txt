@@ -3,7 +3,7 @@ PDF Tool v3.14.0
 Servicio de Informatica - CIS Guillermo Miranda - Murcia
 
 Ver, organizar, anotar, combinar, comprimir, OCR, imprimir,
-convertir Word/Excel/PowerPoint a PDF, poner sellos y procesar PDF por lotes, sin conexion a internet. Los originales no se
+convertir Word/Excel/PowerPoint a PDF, poner sellos (tambien escaneados) y procesar PDF por lotes, sin conexion a internet. Los originales no se
 modifican: cada operacion crea un archivo nuevo.
 
 INSTALACION

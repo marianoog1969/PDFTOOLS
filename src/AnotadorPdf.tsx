@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
+import ImportarSello from "./ImportarSello";
+import { confirmar } from "./Avisos";
 import { I } from "./Icono";
-import { SELLOS, COLORES_SELLO, TAMS_SELLO, lineaSello, medidasSello, cajaSello, type Color } from "./sellos";
+import { SELLOS, COLORES_SELLO, TAMS_SELLO, lineaSello, medidasSello, medidasImagen, cajaSello, type Color, type ItemSello } from "./sellos";
 
 export interface Anot {
   id: number;
@@ -10,6 +13,8 @@ export interface Anot {
   x: number; y: number; w: number; h: number;   // fracciones de la página visible (desde arriba-izquierda)
   texto?: string;
   linea?: string;                                 // sello: línea de nombre y fecha (opcional)
+  imagen?: string;                                // sello escaneado: id en la biblioteca
+  miniatura?: string;                             // sello escaneado: imagen para la vista previa
   tam?: number;                                   // texto: alto de fuente como fracción del ancho
   color: [number, number, number];
 }
@@ -28,7 +33,7 @@ const COL_TEXTO: [number, number, number][] = [[0, 0, 0], [0.85, 0.1, 0.1], [0.1
 const COL_RESALTADO: [number, number, number][] = [[1, 0.92, 0.2], [0.4, 1, 0.4], [1, 0.55, 0.8], [1, 0.65, 0.2], [0.55, 0.85, 1]];
 const TAMS: [string, number][] = [["S", 0.015], ["M", 0.022], ["L", 0.032]];
 type Herr = "texto" | "resaltado" | "seleccion" | "tachar" | "sello";
-const PERSONALIZADO = -1;
+const PERSONALIZADO = "p";
 const CLAVE_NOMBRE = "pdftool.sello.nombre";
 const CLAVE_CON_LINEA = "pdftool.sello.conLinea";
 
@@ -51,7 +56,10 @@ export default function AnotadorPdf({ ruta, total, minis: minisExt, anotaciones,
   const [seleccionada, setSeleccionada] = useState<number | null>(null);
   const [arrastre, setArrastre] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   // Sellos
-  const [selloIdx, setSelloIdx] = useState(0);
+  const [eleccion, setEleccion] = useState("t:0");          // "t:<n>" catálogo, "p" personalizado, "i:<id>" escaneado
+  const [biblioteca, setBiblioteca] = useState<ItemSello[]>([]);
+  const [importar, setImportar] = useState<string[] | null>(null);
+  const [redim, setRedim] = useState<{ id: number; prop: number } | null>(null);
   const [selloTexto, setSelloTexto] = useState("");
   const [selloColor, setSelloColor] = useState(0);
   const [selloTam, setSelloTam] = useState(1);
@@ -62,6 +70,8 @@ export default function AnotadorPdf({ ruta, total, minis: minisExt, anotaciones,
   const [editando, setEditando] = useState<{ id: number | null; x: number; y: number; texto: string; tam: number; color: [number, number, number] } | null>(null);
   const hojaRef = useRef<HTMLDivElement | null>(null);
   const capaRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => { invoke<ItemSello[]>("sellos_imagen").then(setBiblioteca).catch(() => setBiblioteca([])); }, []);
 
   // Solo importa si las miniaturas vienen de fuera o no, no su contenido: así no se recargan en cada render.
   const hayMinisExt = !!minisExt;
@@ -105,6 +115,18 @@ export default function AnotadorPdf({ ruta, total, minis: minisExt, anotaciones,
     else setSeleccionada(null);
   }
   function alMover(e: React.MouseEvent) {
+    if (redim) {
+      const p = frac(e);
+      setAnotaciones((prev) => prev.map((a) => {
+        if (a.id !== redim.id) return a;
+        // Mantiene la proporción: el ancho manda; el alto sale de la proporción (en fracciones de página)
+        let w = Math.max(0.03, Math.min(1 - a.x, p.x - a.x));
+        let h = w * redim.prop;
+        if (a.y + h > 1) { h = 1 - a.y; w = h / redim.prop; }
+        return { ...a, w, h };
+      }));
+      return;
+    }
     if (moviendo) {
       const p = frac(e);
       setAnotaciones((prev) => prev.map((a) => a.id === moviendo.id
@@ -114,6 +136,7 @@ export default function AnotadorPdf({ ruta, total, minis: minisExt, anotaciones,
     if (arrastre) { const p = frac(e); setArrastre({ ...arrastre, x1: p.x, y1: p.y }); }
   }
   function alSoltar() {
+    if (redim) { setRedim(null); return; }
     if (moviendo) { setMoviendo(null); return; }
     if (!arrastre) return;
     const x = Math.min(arrastre.x0, arrastre.x1), y = Math.min(arrastre.y0, arrastre.y1);
@@ -123,11 +146,22 @@ export default function AnotadorPdf({ ruta, total, minis: minisExt, anotaciones,
     setAnotaciones((p) => [...p, { id: contador++, pagina: actual, tipo: herr === "tachar" ? "tachar" : "resaltado", x, y, w, h, color: herr === "tachar" ? [0, 0, 0] : COL_RESALTADO[colRes] }]);
   }
 
-  const textoSello = selloIdx === PERSONALIZADO ? selloTexto.trim().toUpperCase() : SELLOS[selloIdx].texto;
-  const colorSello: Color = selloIdx === PERSONALIZADO ? COLORES_SELLO[selloColor] : SELLOS[selloIdx].color;
+  const escaneado = eleccion.startsWith("i:") ? biblioteca.find((b) => b.id === eleccion.slice(2)) ?? null : null;
+  const modelo = eleccion.startsWith("t:") ? SELLOS[parseInt(eleccion.slice(2), 10)] ?? SELLOS[0] : null;
+  const textoSello = eleccion === PERSONALIZADO ? selloTexto.trim().toUpperCase() : modelo?.texto ?? "";
+  const colorSello: Color = eleccion === PERSONALIZADO ? COLORES_SELLO[selloColor] : modelo?.color ?? COLORES_SELLO[0];
 
   function ponerSello(cx: number, cy: number) {
-    if (!textoSello || !dims) return;
+    if (!dims) return;
+    if (escaneado) {
+      const { w, h } = medidasImagen(escaneado, dims.w, dims.h, TAMS_SELLO[selloTam][1]);
+      const x = Math.min(1 - w, Math.max(0, cx - w / 2)), y = Math.min(1 - h, Math.max(0, cy - h / 2));
+      const id = contador++;
+      setAnotaciones((p) => [...p, { id, pagina: actual, tipo: "sello", x, y, w, h, texto: escaneado.nombre, imagen: escaneado.id, miniatura: escaneado.miniatura, color: [0, 0, 0] }]);
+      setSeleccionada(id);
+      return;
+    }
+    if (!textoSello) return;
     const linea = conLinea ? lineaSello(nombre) : null;
     const { w, h } = medidasSello(textoSello, linea, dims.w, dims.h, TAMS_SELLO[selloTam][1]);
     const x = Math.min(1 - w, Math.max(0, cx - w / 2)), y = Math.min(1 - h, Math.max(0, cy - h / 2));
@@ -142,6 +176,28 @@ export default function AnotadorPdf({ ruta, total, minis: minisExt, anotaciones,
     const p = frac(e);
     setSeleccionada(a.id);
     setMoviendo({ id: a.id, dx: p.x - a.x, dy: p.y - a.y });
+  }
+
+  function pulsarAsa(e: React.MouseEvent, a: Anot) {
+    e.stopPropagation(); e.preventDefault();
+    setSeleccionada(a.id);
+    setRedim({ id: a.id, prop: a.h / Math.max(0.0001, a.w) });
+  }
+
+  async function elegirImagenes() {
+    const r = await open({ multiple: true, title: "Sellos o firmas escaneados", filters: [{ name: "Imágenes", extensions: ["png", "jpg", "jpeg", "bmp", "gif", "webp", "tif", "tiff"] }] });
+    const rutas = Array.isArray(r) ? r : r ? [r] : [];
+    if (rutas.length) setImportar(rutas);
+  }
+
+  async function quitarDeBiblioteca() {
+    if (!escaneado || escaneado.origen !== "pdftool") return;
+    if (!(await confirmar({ titulo: `¿Quitar «${escaneado.nombre}» de la biblioteca?`, texto: "Los PDF ya sellados no cambian.", ok: "Quitar", peligro: true }))) return;
+    try {
+      await invoke("borrar_sello_imagen", { id: escaneado.id });
+      setBiblioteca((b) => b.filter((x) => x.id !== escaneado.id));
+      setEleccion("t:0");
+    } catch (e) { setError(String(e)); }
   }
 
   function confirmarTexto() {
@@ -169,7 +225,7 @@ export default function AnotadorPdf({ ruta, total, minis: minisExt, anotaciones,
     else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); ir(actual - 1); }
   }
 
-  const cursor = moviendo ? "move" : herr === "resaltado" || herr === "tachar" || herr === "sello" ? "crosshair" : herr === "texto" ? "text" : "default";
+  const cursor = redim ? "nwse-resize" : moviendo ? "move" : herr === "resaltado" || herr === "tachar" || herr === "sello" ? "crosshair" : herr === "texto" ? "text" : "default";
   const colores = herr === "texto" ? COL_TEXTO : COL_RESALTADO;
   const colIdx = herr === "texto" ? colTexto : colRes;
 
@@ -200,11 +256,28 @@ export default function AnotadorPdf({ ruta, total, minis: minisExt, anotaciones,
           </div>
           {herr === "sello" && (
             <div className="sello-opciones">
-              <select value={selloIdx} onChange={(e) => setSelloIdx(parseInt(e.target.value, 10))} title="Sello">
-                {SELLOS.map((m, i) => <option key={m.texto} value={i}>{m.texto}</option>)}
-                <option value={PERSONALIZADO}>Personalizado…</option>
+              <select value={eleccion} onChange={(e) => setEleccion(e.target.value)} title="Sello">
+                <optgroup label="Sellos de texto">
+                  {SELLOS.map((m, i) => <option key={m.texto} value={`t:${i}`}>{m.texto}</option>)}
+                  <option value={PERSONALIZADO}>Personalizado…</option>
+                </optgroup>
+                {biblioteca.some((b) => b.origen === "pdftool") && (
+                  <optgroup label="Escaneados">
+                    {biblioteca.filter((b) => b.origen === "pdftool").map((b) => <option key={b.id} value={`i:${b.id}`}>{b.tipo === "firma" ? "✍ " : ""}{b.nombre}</option>)}
+                  </optgroup>
+                )}
+                {biblioteca.some((b) => b.origen === "sellador") && (
+                  <optgroup label="De Sellador PDF">
+                    {biblioteca.filter((b) => b.origen === "sellador").map((b) => <option key={b.id} value={`i:${b.id}`}>{b.tipo === "firma" ? "✍ " : ""}{b.nombre}</option>)}
+                  </optgroup>
+                )}
               </select>
-              {selloIdx === PERSONALIZADO && (
+              <button onClick={elegirImagenes} title="Importar sellos o firmas escaneados (PNG, JPG…). Se quita el fondo y se recortan solos"><I n="plus" /> Escaneado</button>
+              {escaneado && <img className="sello-mini" src={escaneado.miniatura} alt="" />}
+              {escaneado?.origen === "pdftool" && (
+                <button onClick={quitarDeBiblioteca} title="Quitar este sello de la biblioteca"><I n="trash" /></button>
+              )}
+              {eleccion === PERSONALIZADO && (
                 <>
                   <input className="sello-texto" value={selloTexto} maxLength={40} placeholder="Texto del sello"
                     onChange={(e) => setSelloTexto(e.target.value)} />
@@ -215,11 +288,11 @@ export default function AnotadorPdf({ ruta, total, minis: minisExt, anotaciones,
                   </div>
                 </>
               )}
-              <label className="sello-check" title="Añade debajo una línea con tu nombre y la fecha y hora">
+              {!escaneado && <label className="sello-check" title="Añade debajo una línea con tu nombre y la fecha y hora">
                 <input type="checkbox" checked={conLinea} onChange={(e) => { setConLinea(e.target.checked); localStorage.setItem(CLAVE_CON_LINEA, e.target.checked ? "1" : "0"); }} />
                 Nombre y fecha
-              </label>
-              {conLinea && (
+              </label>}
+              {conLinea && !escaneado && (
                 <input className="sello-nombre" value={nombre} maxLength={40} placeholder="Tu nombre (opcional)"
                   onChange={(e) => { setNombre(e.target.value); localStorage.setItem(CLAVE_NOMBRE, e.target.value); }} />
               )}
@@ -273,7 +346,7 @@ export default function AnotadorPdf({ ruta, total, minis: minisExt, anotaciones,
                 onMouseDown={alPulsar} onMouseMove={alMover} onMouseUp={alSoltar} onMouseLeave={alSoltar}>
                 {delPagina.map((a) => a.tipo === "sello" ? (
                   <VistaSello key={a.id} a={a} sel={seleccionada === a.id} anchoPag={dims?.w ?? 1} altoPag={dims?.h ?? 1}
-                    activo={herr === "seleccion" || herr === "sello"} onMouseDown={(e) => pulsarSello(e, a)} />
+                    activo={herr === "seleccion" || herr === "sello"} onMouseDown={(e) => pulsarSello(e, a)} onAsa={(e) => pulsarAsa(e, a)} />
                 ) : a.tipo === "resaltado" || a.tipo === "tachar" ? (
                   <div key={a.id} className={`anot-res${a.tipo === "tachar" ? " tachar" : ""}${seleccionada === a.id ? " sel" : ""}`}
                     style={{ left: `${a.x * 100}%`, top: `${a.y * 100}%`, width: `${a.w * 100}%`, height: `${a.h * 100}%`, background: css(a.color), pointerEvents: herr === "seleccion" ? "auto" : "none" }}
@@ -310,14 +383,28 @@ export default function AnotadorPdf({ ruta, total, minis: minisExt, anotaciones,
           )}
         </div>
       </div>
+      {importar && (
+        <ImportarSello rutas={importar} alCerrar={() => setImportar(null)}
+          alImportar={(items) => { setBiblioteca((b) => [...b.filter((x) => x.origen === "pdftool"), ...items, ...b.filter((x) => x.origen !== "pdftool")]); setEleccion(`i:${items[0].id}`); setHerr("sello"); }} />
+      )}
     </div>
   );
 }
 
 /** Vista previa de un sello sobre la página (el PDF guardado lo dibuja igual desde sellos.rs). */
-function VistaSello({ a, sel, anchoPag, altoPag, activo, onMouseDown }: {
-  a: Anot; sel: boolean; anchoPag: number; altoPag: number; activo: boolean; onMouseDown: (e: React.MouseEvent) => void;
+function VistaSello({ a, sel, anchoPag, altoPag, activo, onMouseDown, onAsa }: {
+  a: Anot; sel: boolean; anchoPag: number; altoPag: number; activo: boolean; onMouseDown: (e: React.MouseEvent) => void; onAsa: (e: React.MouseEvent) => void;
 }) {
+  const asa = sel && activo ? <span className="sello-asa" onMouseDown={onAsa} title="Arrastra para cambiar el tamaño" /> : null;
+  if (a.imagen) {
+    return (
+      <div className={`anot-sello imagen${sel ? " sel" : ""}`} onMouseDown={onMouseDown} title={a.texto}
+        style={{ left: `${a.x * 100}%`, top: `${a.y * 100}%`, width: `${a.w * 100}%`, height: `${a.h * 100}%`, pointerEvents: activo ? "auto" : "none", cursor: activo ? "move" : undefined }}>
+        {a.miniatura && <img src={a.miniatura} alt="" draggable={false} />}
+        {asa}
+      </div>
+    );
+  }
   // Medidas en puntos del propio sello → unidades cqw (porcentaje del ancho de la página)
   const alto = a.h * altoPag;
   const c = cajaSello(alto, !!a.linea);
@@ -334,6 +421,7 @@ function VistaSello({ a, sel, anchoPag, altoPag, activo, onMouseDown }: {
       title={a.linea ? `${a.texto} · ${a.linea}` : a.texto}>
       <span className="sello-titulo" style={{ fontSize: cqw(c.tamTitulo) }}>{a.texto}</span>
       {a.linea && <span className="sello-linea" style={{ fontSize: cqw(c.tamLinea) }}>{a.linea}</span>}
+      {asa}
     </div>
   );
 }
