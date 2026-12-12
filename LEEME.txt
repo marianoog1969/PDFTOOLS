@@ -1,9 +1,9 @@
-PDF Tool v3.12.0
+PDF Tool v3.14.0
 ================
 Servicio de Informatica - CIS Guillermo Miranda - Murcia
 
 Ver, organizar, anotar, combinar, comprimir, OCR, imprimir,
-convertir Word/Excel/PowerPoint a PDF y procesar PDF por lotes, sin conexion a internet. Los originales no se
+convertir Word/Excel/PowerPoint a PDF, poner sellos y procesar PDF por lotes, sin conexion a internet. Los originales no se
 modifican: cada operacion crea un archivo nuevo.
 
 INSTALACION
@@ -26,9 +26,9 @@ No necesita instalador. Copia la carpeta del programa con esta estructura:
 La carpeta UTILS tambien puede estar en la red: P:\APPS\PDFTOOLS\UTILS
 
 Que necesita cada componente:
-  - Ghostscript: ver paginas, comprimir, OCR, extraer, dividir e imprimir
-    (respaldo). Combinar, marca de agua, formularios y metadatos
-    funcionan sin el, pero sin vista previa de las paginas.
+  - Ghostscript: comprimir, combinar, OCR, extraer, dividir, buscar
+    texto e imprimir (respaldo). Ver paginas, miniaturas, anotar, sellos,
+    marca de agua, formularios y metadatos funcionan sin el.
   - Tesseract: solo OCR.
   - SumatraPDF: opcional; la impresion funciona sin el.
   - Microsoft Office (2010 o posterior, instalado en el equipo): solo para

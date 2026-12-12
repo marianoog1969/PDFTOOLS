@@ -1,12 +1,13 @@
 # PDF Tool
 
-Tauri 2 + Rust + React/TS. Visor, organizar, anotar, combinar, comprimir, OCR, imprimir y lotes de PDF.
-OCR implementado con Ghostscript (rasteriza) + Tesseract (reconoce texto)
-+ lopdf (combina las páginas), sin Python ni ocrmypdf de por medio.
+Tauri 2 + Rust + React/TS. Visor, organizar, anotar, sellos, combinar, comprimir, OCR, imprimir y lotes de PDF.
+Las páginas se dibujan con **hayro** (Rust puro, dentro del .exe); Ghostscript queda de respaldo.
+OCR: hayro (rasteriza) + Tesseract (reconoce texto) + Ghostscript (une las páginas),
+sin Python ni ocrmypdf de por medio.
 
 ## Requisitos previos (en la máquina Windows donde compiles)
 1. Node.js LTS
-2. Rust (rustup), target MSVC
+2. Rust 1.92 o posterior (rustup), target MSVC — `rustup update` si es más antiguo (lo pide hayro)
 3. Tauri CLI: `cargo install tauri-cli --version "^2"`
 4. WebView2 Runtime (ya viene instalado en Windows 10/11 normalmente)
 

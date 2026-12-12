@@ -1,6 +1,6 @@
 [package]
 name = "pdftool"
-version = "3.13.1"
+version = "3.14.0"
 description = "Combinar, comprimir y OCR de PDFs"
 edition = "2021"
 
@@ -21,6 +21,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
 sha2 = "0.10"
+# Dibujo de páginas PDF en Rust puro (sustituye a Ghostscript para ver páginas, miniaturas y OCR)
+hayro = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 # Las mismas versiones que usa Tauri (wry), para imprimir con WebView2
@@ -30,7 +32,8 @@ windows-core = "0.61"
 windows = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant", "Win32_System_Registry", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
 
 [profile.release]
-panic = "abort"
+# "unwind" (no "abort"): si hayro entra en pánico con un PDF raro, se atrapa y se usa Ghostscript
+panic = "unwind"
 codegen-units = 1
 lto = true
 opt-level = "s"

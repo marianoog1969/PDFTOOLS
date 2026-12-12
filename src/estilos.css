@@ -841,6 +841,15 @@ html, body, #root { height: 100%; }
 .anot-capa { position: absolute; inset: 0; container-type: inline-size; line-height: normal; user-select: none; }
 .anot-res { position: absolute; mix-blend-mode: multiply; }
 .anot-res.sel { outline: 2px dashed var(--blue); }
+.anot-sello { position: absolute; box-sizing: border-box; border-style: solid; display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: Helvetica, Arial, sans-serif; line-height: 1.05; white-space: nowrap; overflow: hidden; }
+.anot-sello .sello-titulo { font-weight: 700; }
+.anot-sello .sello-linea { font-weight: 400; margin-top: .25em; }
+.anot-sello.sel { outline: 2px dashed var(--blue); outline-offset: 2px; }
+.sello-opciones { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sello-opciones select, .sello-opciones input[type="text"], .sello-opciones .sello-texto, .sello-opciones .sello-nombre { height: 28px; padding: 0 6px; border: 1px solid var(--border-strong); border-radius: var(--r-sm); background: var(--card); color: var(--text); font: inherit; }
+.sello-opciones .sello-texto { width: 150px; text-transform: uppercase; }
+.sello-opciones .sello-nombre { width: 140px; }
+.sello-check { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--text-2); cursor: pointer; }
 .anot-txt { position: absolute; white-space: pre; font-family: Helvetica, Arial, sans-serif; line-height: 1.2; }
 .anot-txt.sel { outline: 2px dashed var(--blue); outline-offset: 2px; }
 .anot-edit {

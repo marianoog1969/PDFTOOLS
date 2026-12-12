@@ -19,6 +19,8 @@ mod organizar;
 mod imprimir;
 mod sondeo;
 mod office;
+mod render;
+mod sellos;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -1048,6 +1050,22 @@ fn extraer_paginas(app: tauri::AppHandle, entrada: String, rango: String, salida
 /// y es cancelable en cualquier momento (se mata el proceso de Ghostscript).
 #[tauri::command]
 fn generar_miniaturas_paginas(app: tauri::AppHandle, entrada: String) -> Result<Vec<String>, String> {
+    let estado = app.state::<EstadoApp>();
+    if esta_cancelado(&estado) { return Err("Operación cancelada".into()); }
+    let r = render::todas(&entrada, 55, &mut |hechas, total| {
+        let _ = app.emit("miniaturas-progreso", ProgresoMiniaturas { actual: hechas, total });
+        !esta_cancelado(&estado)
+    });
+    match r {
+        Ok(v) => Ok(v.iter().map(|b| data_url_png(b)).collect()),
+        Err(e) if esta_cancelado(&estado) => Err(e),
+        Err(_) => miniaturas_paginas_gs(&app, &entrada),
+    }
+}
+
+/// Respaldo con Ghostscript de `generar_miniaturas_paginas` (si hayro no puede con el archivo).
+fn miniaturas_paginas_gs(app: &tauri::AppHandle, entrada: &str) -> Result<Vec<String>, String> {
+    let entrada = entrada.to_string();
     let ruta_gs = ruta_util("gs/bin/gswin64c.exe")?;
     let estado = app.state::<EstadoApp>();
     if esta_cancelado(&estado) { return Err("Operación cancelada".into()); }
@@ -1135,31 +1153,7 @@ fn generar_miniaturas_paginas(app: tauri::AppHandle, entrada: String) -> Result<
 #[tauri::command]
 async fn renderizar_pagina(entrada: String, pagina: u32, dpi: u32) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let ruta_gs = ruta_util("gs/bin/gswin64c.exe")?;
-        let dir_tmp = dir_temp_local("visor");
-        fs::create_dir_all(&dir_tmp).map_err(|e| e.to_string())?;
-        let salida = dir_tmp.join("pagina.png");
-        let st = comando_gs(&ruta_gs)
-            .args([
-                "-dNOPAUSE", "-dBATCH", "-dQUIET", "-sDEVICE=png16m", "-dUseCropBox",
-                &format!("-r{}", dpi.clamp(30, 300)),
-                "-dGraphicsAlphaBits=4", "-dTextAlphaBits=4",
-                &format!("-dFirstPage={}", pagina),
-                &format!("-dLastPage={}", pagina),
-                &format!("-sOutputFile={}", salida.display()),
-                &entrada,
-            ])
-            .status()
-            .map_err(|e| format!("Error lanzando Ghostscript: {}", e));
-        let r = match st {
-            Ok(s) if s.success() => fs::read(&salida)
-                .map(|b| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&b)))
-                .map_err(|e| format!("Error leyendo la página: {}", e)),
-            Ok(_) => Err("Ghostscript falló al dibujar la página".to_string()),
-            Err(e) => Err(e),
-        };
-        limpiar_dir_temp(&dir_tmp);
-        r
+        png_pagina(&entrada, pagina, dpi.clamp(30, 300)).map(|b| data_url_png(&b))
     }).await.map_err(|e| e.to_string())?
 }
 
@@ -1168,6 +1162,9 @@ async fn renderizar_pagina(entrada: String, pagina: u32, dpi: u32) -> Result<Str
 async fn miniaturas_visor(entrada: String, dpi: Option<u32>) -> Result<Vec<String>, String> {
     let dpi = dpi.unwrap_or(36).clamp(24, 150);
     tauri::async_runtime::spawn_blocking(move || {
+        if let Ok(v) = render::todas(&entrada, dpi, &mut |_, _| true) {
+            return Ok(v.iter().map(|b| data_url_png(b)).collect());
+        }
         let ruta_gs = ruta_util("gs/bin/gswin64c.exe")?;
         let dir_tmp = dir_temp_local("visormini");
         fs::create_dir_all(&dir_tmp).map_err(|e| e.to_string())?;
@@ -1342,7 +1339,7 @@ async fn buscar_texto(entrada: String, consulta: String) -> Result<ResultadoBusq
     }).await.map_err(|e| e.to_string())?
 }
 
-/// Renderiza una página con Ghostscript (PNG) para el tachado real.
+/// Renderiza una página con Ghostscript (PNG). Respaldo de `png_pagina` cuando hayro no puede.
 fn render_gs_png(entrada: &str, pagina: u32, dpi: u32) -> Result<Vec<u8>, String> {
     let ruta_gs = ruta_util("gs/bin/gswin64c.exe")?;
     let dir = dir_temp_local("redac");
@@ -1362,19 +1359,38 @@ fn render_gs_png(entrada: &str, pagina: u32, dpi: u32) -> Result<Vec<u8>, String
     r
 }
 
+fn data_url_png(b: &[u8]) -> String {
+    format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(b))
+}
+
+/// PNG de una página tal como se ve: primero hayro (sin programas externos) y, si no puede,
+/// Ghostscript como respaldo (solo si está en UTILS).
+fn png_pagina(entrada: &str, pagina: u32, dpi: u32) -> Result<Vec<u8>, String> {
+    match render::pagina(entrada, pagina, dpi) {
+        Ok(b) => Ok(b),
+        Err(e_h) => render_gs_png(entrada, pagina, dpi)
+            .map_err(|e_g| format!("No se pudo dibujar la página.\nhayro: {e_h}\nGhostscript: {e_g}")),
+    }
+}
+
 /// Guarda las anotaciones (texto, resaltado) y, si las hay, el tachado real (tipo "tachar") sobre una copia del PDF.
 #[tauri::command]
 async fn guardar_anotaciones(entrada: String, salida: String, anotaciones: Vec<anotaciones::Anotacion>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let (tachar, normales): (Vec<_>, Vec<_>) = anotaciones.into_iter().partition(|a| a.tipo == "tachar");
-        if tachar.is_empty() { return anotaciones::aplicar(&entrada, &salida, &normales); }
+        let (tachar, resto): (Vec<_>, Vec<_>) = anotaciones.into_iter().partition(|a| a.tipo == "tachar");
+        if tachar.is_empty() { return anotaciones::aplicar(&entrada, &salida, &resto); }
+        // Con tachado: 1) texto y resaltado (aplanados, para que el tachado también los cubra),
+        // 2) tachado real (rasteriza la página), 3) sellos al final (el tachado quita las anotaciones).
+        let (sellos, normales): (Vec<_>, Vec<_>) = resto.into_iter().partition(|a| a.tipo == "sello");
         let zonas: Vec<edicion::Zona> = tachar.iter().map(|a| edicion::Zona { pagina: a.pagina, x: a.x, y: a.y, w: a.w, h: a.h }).collect();
-        if normales.is_empty() { return edicion::redactar(&entrada, &salida, &zonas, 200, &render_gs_png); }
         let dir = dir_temp_local("anotred");
         fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let tmp = dir.join("paso1.pdf");
-        let r = anotaciones::aplicar(&entrada, &tmp.to_string_lossy(), &normales)
-            .and_then(|_| edicion::redactar(&tmp.to_string_lossy(), &salida, &zonas, 200, &render_gs_png));
+        let (p1, p2) = (dir.join("paso1.pdf").to_string_lossy().into_owned(), dir.join("paso2.pdf").to_string_lossy().into_owned());
+        let origen_red = if normales.is_empty() { Ok(entrada.clone()) } else { anotaciones::aplicar(&entrada, &p1, &normales).map(|_| p1.clone()) };
+        let destino_red = if sellos.is_empty() { salida.clone() } else { p2.clone() };
+        let r = origen_red
+            .and_then(|o| edicion::redactar(&o, &destino_red, &zonas, 200, &png_pagina))
+            .and_then(|_| if sellos.is_empty() { Ok(()) } else { anotaciones::aplicar(&p2, &salida, &sellos) });
         limpiar_dir_temp(&dir);
         r
     }).await.map_err(|e| e.to_string())?
@@ -1519,18 +1535,11 @@ fn reordenar_paginas(app: tauri::AppHandle, entrada: String, orden: Vec<u32>, sa
     resultado
 }
 
-fn ejecutar_ocr(app: &tauri::AppHandle, entrada: &str, salida: &str, idioma: &str, dpi: u32, corregir_orientacion: bool) -> Result<(), String> {
-    let ruta_gs = ruta_util("gs/bin/gswin64c.exe")?;
-    let ruta_tess = ruta_util("tesseract/tesseract.exe")?;
-    let estado = app.state::<EstadoApp>();
-    if esta_cancelado(&estado) { return Err("Operación cancelada".into()); }
-
-    let dir_temp = dir_temp_local("ocr");
-    fs::create_dir_all(&dir_temp).map_err(|e| e.to_string())?;
-
+/// Respaldo con Ghostscript del rasterizado del OCR (pagina_0001.png, ... en `dir_temp`).
+fn rasterizar_ocr_gs(ruta_gs: &PathBuf, entrada: &str, dpi: u32, dir_temp: &PathBuf, estado: &EstadoApp) -> Result<(), String> {
     let patron_png = dir_temp.join("pagina_%04d.png");
     let dpi_str = format!("-r{}", dpi);
-    let mut child_gs = comando_gs(&ruta_gs)
+    let mut child_gs = comando_gs(ruta_gs)
         .args(["-dNOPAUSE", "-dBATCH", "-dQUIET", "-sDEVICE=png16m",
                &dpi_str, &format!("-sOutputFile={}", patron_png.display()), entrada])
         .stderr(std::process::Stdio::piped())
@@ -1543,11 +1552,33 @@ fn ejecutar_ocr(app: &tauri::AppHandle, entrada: &str, salida: &str, idioma: &st
         std::io::Read::read_to_string(&mut s, &mut buf).ok().map(|_| buf)
     }).unwrap_or_default();
 
-    let status_gs = ejecutar_con_cancelacion(child_gs, &estado)?;
+    let status_gs = ejecutar_con_cancelacion(child_gs, estado)?;
     if !status_gs.success() {
-        limpiar_dir_temp(&dir_temp);
+        limpiar_dir_temp(dir_temp);
         let detalle = stderr_gs.lines().find(|l| !l.trim().is_empty()).unwrap_or("sin detalle");
         return Err(format!("Ghostscript (rasterizado) falló: {}", detalle));
+    }
+    Ok(())
+}
+
+fn ejecutar_ocr(app: &tauri::AppHandle, entrada: &str, salida: &str, idioma: &str, dpi: u32, corregir_orientacion: bool) -> Result<(), String> {
+    let ruta_gs = ruta_util("gs/bin/gswin64c.exe")?;
+    let ruta_tess = ruta_util("tesseract/tesseract.exe")?;
+    let estado = app.state::<EstadoApp>();
+    if esta_cancelado(&estado) { return Err("Operación cancelada".into()); }
+
+    let dir_temp = dir_temp_local("ocr");
+    fs::create_dir_all(&dir_temp).map_err(|e| e.to_string())?;
+
+    // 1) Páginas a imagen: hayro (sin programas externos) y, si no puede, Ghostscript.
+    let por_hayro = render::recorrer(entrada, dpi, &mut |n, _total, png| {
+        fs::write(dir_temp.join(format!("pagina_{:04}.png", n)), png).is_ok() && !esta_cancelado(&estado)
+    });
+    if let Err(e) = por_hayro {
+        if esta_cancelado(&estado) { limpiar_dir_temp(&dir_temp); return Err(e); }
+        // Borrar lo que hubiera dejado hayro a medias antes de que Ghostscript escriba
+        if let Ok(it) = fs::read_dir(&dir_temp) { for f in it.flatten() { let _ = fs::remove_file(f.path()); } }
+        rasterizar_ocr_gs(&ruta_gs, entrada, dpi, &dir_temp, &estado)?;
     }
 
     let mut imagenes: Vec<PathBuf> = fs::read_dir(&dir_temp)
@@ -1559,7 +1590,7 @@ fn ejecutar_ocr(app: &tauri::AppHandle, entrada: &str, salida: &str, idioma: &st
 
     if imagenes.is_empty() {
         limpiar_dir_temp(&dir_temp);
-        return Err("Ghostscript no generó ninguna página de imagen".to_string());
+        return Err("No se generó ninguna imagen de las páginas".to_string());
     }
 
     let total = imagenes.len();
@@ -1716,7 +1747,7 @@ async fn vista_previa_decorado(entrada: String, decorado: edicion::Decorado) -> 
         let total = Document::load(&entrada).map_err(|e| e.to_string())?.get_pages().len() as u32;
         let primera = edicion::paginas_de(&decorado.paginas, total)?.first().copied().unwrap_or(1);
         let r = edicion::decorar(&entrada, &tmp.to_string_lossy(), &decorado)
-            .and_then(|_| render_gs_png(&tmp.to_string_lossy(), primera, 80))
+            .and_then(|_| png_pagina(&tmp.to_string_lossy(), primera, 80))
             .map(|b| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&b)));
         limpiar_dir_temp(&dir);
         r
@@ -1747,7 +1778,7 @@ async fn vista_previa_formulario(entrada: String, valores: std::collections::Has
         fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let tmp = dir.join("v.pdf");
         let r = edicion::rellenar(&entrada, &tmp.to_string_lossy(), &valores, false)
-            .and_then(|_| render_gs_png(&tmp.to_string_lossy(), pagina.max(1), 80))
+            .and_then(|_| png_pagina(&tmp.to_string_lossy(), pagina.max(1), 80))
             .map(|b| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&b)));
         limpiar_dir_temp(&dir);
         r

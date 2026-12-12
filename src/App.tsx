@@ -636,7 +636,7 @@ export default function App() {
             {avisoUtilsAbierto && (
               <div className="aviso-utils-det">
                 <ul>
-                  {faltaGs && <li><b>Ghostscript</b> (visor de páginas, Combinar, Comprimir, OCR y búsqueda): <code>UTILS\gs\bin\gswin64c.exe</code></li>}
+                  {faltaGs && <li><b>Ghostscript</b> (Combinar, Comprimir, Extraer, Dividir, OCR y búsqueda de texto; ver páginas y anotar ya funcionan sin él): <code>UTILS\gs\bin\gswin64c.exe</code></li>}
                   {faltaTess && <li><b>Tesseract</b> (solo OCR): <code>UTILS\tesseract\tesseract.exe</code></li>}
                 </ul>
                 <div className="aviso-utils-ruta">Cópialos en <code>{utils.carpeta_local || "UTILS junto al programa"}</code>{utils.carpeta_red ? <> o en la carpeta de red <code>{utils.carpeta_red}</code></> : null}, y reinicia la aplicación.</div>
