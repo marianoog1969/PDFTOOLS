@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>PDF Tool v3.12.0 — Manual de usuario</title>
+<title>PDF Tool v3.14.0 — Manual de usuario</title>
 <style>
 :root {
   --azul:       #1B3A6B;
@@ -483,7 +483,7 @@ html { scroll-behavior: smooth; }
         <div class="logo-box">PDF</div>
         <div><div class="sidebar-titulo">PDF Tool</div><div class="sidebar-sub">Manual de usuario</div></div>
       </div>
-      <span class="sidebar-ver">v3.12.0</span>
+      <span class="sidebar-ver">v3.14.0</span>
     </div>
     <div class="sidebar-nav">
       <div class="nav-grupo">General</div>
@@ -493,7 +493,7 @@ html { scroll-behavior: smooth; }
       <div class="nav-grupo">Visor</div>
       <a class="nav-link" href="#visor"><span class="nav-num">4</span>Abrir y leer</a>
       <a class="nav-link" href="#organizar"><span class="nav-num">5</span>Organizar páginas</a>
-      <a class="nav-link" href="#anotar"><span class="nav-num">6</span>Anotar y tachar</a>
+      <a class="nav-link" href="#anotar"><span class="nav-num">6</span>Anotar, sellar y tachar</a>
       <div class="nav-grupo">Herramientas</div>
       <a class="nav-link" href="#combinar"><span class="nav-num">7</span>Combinar</a>
       <a class="nav-link" href="#extraer"><span class="nav-num">8</span>Extraer páginas</a>
@@ -536,7 +536,7 @@ html { scroll-behavior: smooth; }
         <li><a href="#utils"><span class="n">3</span>Carpeta UTILS</a></li>
         <li><a href="#visor"><span class="n">4</span>Visor: abrir y leer</a></li>
         <li><a href="#organizar"><span class="n">5</span>Organizar páginas</a></li>
-        <li><a href="#anotar"><span class="n">6</span>Anotar, resaltar y tachar</a></li>
+        <li><a href="#anotar"><span class="n">6</span>Anotar, resaltar, sellar y tachar</a></li>
         <li><a href="#combinar"><span class="n">7</span>Combinar</a></li>
         <li><a href="#extraer"><span class="n">8</span>Extraer páginas</a></li>
         <li><a href="#dividir"><span class="n">9</span>Dividir</a></li>
@@ -597,7 +597,7 @@ html { scroll-behavior: smooth; }
       <table class="tabla">
         <thead><tr><th>Programa</th><th>Ruta</th><th>Para qué</th></tr></thead>
         <tbody>
-          <tr><td class="nivel">Ghostscript</td><td><code>UTILS\gs\bin\gswin64c.exe</code></td><td>Ver páginas, comprimir, OCR, extraer, dividir, imprimir (respaldo)</td></tr>
+          <tr><td class="nivel">Ghostscript</td><td><code>UTILS\gs\bin\gswin64c.exe</code></td><td>Comprimir, combinar, extraer, dividir, OCR (unir páginas), búsqueda de texto, imprimir (respaldo). Ver páginas, miniaturas y anotar ya no lo necesitan (solo como respaldo)</td></tr>
           <tr><td class="nivel">Tesseract</td><td><code>UTILS\tesseract\tesseract.exe</code></td><td>OCR (con <code>tessdata\spa.traineddata</code>)</td></tr>
           <tr><td class="nivel">SumatraPDF <small>(opcional)</small></td><td><code>UTILS\sumatra\SumatraPDF.exe</code></td><td>Respaldo adicional para imprimir</td></tr>
         </tbody>
@@ -633,11 +633,13 @@ html { scroll-behavior: smooth; }
 
     <!-- 6 -->
     <section class="seccion" id="anotar">
-      <h2><span class="num">6</span>Anotar, resaltar y tachar</h2>
+      <h2><span class="num">6</span>Anotar, resaltar, sellar y tachar</h2>
       <div class="sep"></div>
       <ul>
         <li><strong>Texto:</strong> haz clic donde quieras escribir; puedes cambiar tamaño y color.</li>
         <li><strong>Resaltar:</strong> arrastra un rectángulo sobre la zona.</li>
+        <li><strong>Sello:</strong> elige un sello (APROBADO, RECIBIDO, REVISADO, Vº Bº, CONFIDENCIAL, BORRADOR, ANULADO…) o escribe uno <em>Personalizado</em> con su color, y haz clic donde ponerlo. Con <strong>Nombre y fecha</strong> se añade debajo una línea con tu nombre (se recuerda para la próxima vez) y la fecha y hora. Tamaños S, M y L. Arrastra un sello para moverlo; <kbd>Supr</kbd> lo quita. Los sellos se guardan como sellos de verdad del PDF: en Acrobat se ven, se imprimen y se pueden mover o borrar.</li>
+        <li><strong>Sellos y firmas escaneados:</strong> con <strong>+ Escaneado</strong> eliges imágenes (PNG, JPG…) de un sello o una firma. La app quita el fondo y recorta la imagen; antes de guardarla en la biblioteca ves cómo queda y puedes cambiar el modo de fondo (automático, quitar blanco, quitar fondo dejando la tinta de color, o conservar). Después aparecen en la lista de sellos, en «Escaneados». Si usas <strong>Sellador PDF</strong> en el mismo equipo, sus sellos y firmas salen también en «De Sellador PDF». Un clic los pone, se arrastran para moverlos y el asa azul de la esquina cambia el tamaño sin deformarlos.</li>
         <li><strong>Tachar (eliminación real):</strong> dibuja un recuadro negro sobre lo que haya que ocultar. Al guardar, las páginas afectadas se convierten en imagen, así que <strong>el texto tapado desaparece del archivo</strong> y no se puede copiar ni recuperar. También se eliminan las anotaciones y los metadatos de esas páginas.</li>
       </ul>
       <p>Se guarda con <strong>Guardar copia anotada</strong> como <code>_anotado.pdf</code>.</p>

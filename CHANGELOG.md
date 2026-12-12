@@ -1,5 +1,17 @@
 # Changelog — PDF Tool
 
+## 3.14.0
+- **Sellos** (Visor → Anotar → «Sello»): APROBADO, NO APROBADO, RECIBIDO, REVISADO, Vº Bº, CONFORME, COMPLETADO, FINAL, BORRADOR, COPIA, PARA REVISIÓN, SOLO INFORMACIÓN, URGENTE, CONFIDENCIAL, ANULADO, FIRME AQUÍ, o uno personalizado con su color.
+  - Opción «Nombre y fecha»: línea bajo el sello con tu nombre (se recuerda) y la fecha y hora.
+  - Tamaños S, M y L; se colocan con un clic, se mueven arrastrando y se quitan con Supr.
+  - Se guardan como anotaciones /Stamp reales con su apariencia: Acrobat y otros visores los muestran, imprimen y permiten moverlos o borrarlos. En páginas giradas salen derechos.
+- **Sellos y firmas escaneados** (como en Sellador PDF): botón «+ Escaneado» para importar PNG/JPG/BMP/TIFF/WebP; se quita el fondo (automático, blanco o tinta de color sobre fondo gris/cuadrícula) y se recorta, con vista previa sobre cuadrícula, blanco u oscuro antes de guardar.
+  - Se guardan en una biblioteca propia (`%APPDATA%\es.cisguillermomiranda.pdftool\sellos`). Si en el equipo está la biblioteca de **Sellador PDF**, sus sellos y firmas aparecen también en la lista, sin importarlos otra vez (solo lectura).
+  - Se colocan con un clic, se mueven arrastrando y se redimensionan con el asa de la esquina (mantiene la proporción). Se guardan como /Stamp con la imagen y su transparencia.
+- **Ver páginas sin Ghostscript**: el visor, las miniaturas, las vistas previas (marca de agua, formularios), el tachado real y la imagen que se pasa al OCR se dibujan ahora con **hayro** (Rust puro, dentro del .exe). Ghostscript queda solo como respaldo si hayro no puede con un PDF.
+  - Ghostscript sigue haciendo falta para comprimir, combinar, extraer, dividir, reordenar, unir las páginas del OCR, buscar texto e imprimir como respaldo.
+  - Compilación: hayro necesita Rust 1.92 o posterior (`rustup update`). El perfil de release pasa de `panic = "abort"` a `panic = "unwind"` para que un fallo de hayro con un PDF raro no cierre la app y se use Ghostscript.
+
 ## 3.13.1
 - Corregido: en «Recientes» el texto de páginas y tamaño se partía en varias líneas.
 

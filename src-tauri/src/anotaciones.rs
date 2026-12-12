@@ -1,6 +1,7 @@
 //! Anotaciones (texto y resaltado) "aplanadas" sobre el contenido de la página con lopdf.
 //! Las coordenadas llegan normalizadas (0..1) respecto a la página TAL COMO SE VE
-//! (ya con /Rotate y /CropBox aplicados, igual que la dibuja Ghostscript en el visor).
+//! (ya con /Rotate y /CropBox aplicados, igual que la dibuja el visor).
+//! Los sellos (tipo "sello") no se aplanan: se guardan como anotaciones /Stamp (ver sellos.rs).
 
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 use serde::Deserialize;
@@ -8,10 +9,16 @@ use serde::Deserialize;
 #[derive(Deserialize, Clone, Debug)]
 pub struct Anotacion {
     pub pagina: u32,
-    pub tipo: String,          // "texto" | "resaltado"
+    pub tipo: String,          // "texto" | "resaltado" | "sello"
     pub x: f64, pub y: f64,    // esquina superior izquierda (fracción de ancho / alto visibles)
-    pub w: f64, pub h: f64,    // solo resaltado
+    pub w: f64, pub h: f64,    // resaltado y sello
     pub texto: Option<String>,
+    /// sello: línea de detalle bajo el título ("Mariano · 13/12/2026 10:30"); vacía = sin línea
+    #[serde(default)]
+    pub linea: Option<String>,
+    /// sello de imagen (escaneado): id de la biblioteca ("p:…" propio, "s:…" de Sellador PDF)
+    #[serde(default)]
+    pub imagen: Option<String>,
     pub tam: Option<f64>,      // texto: alto de fuente como fracción del ANCHO visible
     pub color: [f64; 3],
 }
@@ -77,7 +84,10 @@ pub fn aplicar(entrada: &str, salida: &str, anotaciones: &[Anotacion]) -> Result
     let paginas = doc.get_pages();
 
     let mut por_pagina: std::collections::BTreeMap<u32, Vec<&Anotacion>> = Default::default();
-    for a in anotaciones { por_pagina.entry(a.pagina).or_default().push(a); }
+    let mut sellos: Vec<&Anotacion> = Vec::new();
+    for a in anotaciones {
+        if a.tipo == "sello" { sellos.push(a); } else { por_pagina.entry(a.pagina).or_default().push(a); }
+    }
 
     for (num_pag, lista) in por_pagina {
         let page_id = *paginas.get(&num_pag).ok_or_else(|| format!("La página {} no existe", num_pag))?;
@@ -174,6 +184,11 @@ pub fn aplicar(entrada: &str, salida: &str, anotaciones: &[Anotacion]) -> Result
         let p = doc.get_object_mut(page_id).map_err(|e| e.to_string())?.as_dict_mut().map_err(|e| e.to_string())?;
         p.set("Contents", Object::Array(nuevo));
         p.set("Resources", Object::Dictionary(recursos));
+    }
+
+    if !sellos.is_empty() {
+        let autor = std::env::var("USERNAME").or_else(|_| std::env::var("USER")).unwrap_or_default();
+        crate::sellos::anadir(&mut doc, &sellos, &autor, &crate::sellos::fecha_pdf_ahora())?;
     }
 
     doc.save(salida).map_err(|e| format!("Error al guardar el PDF: {}", e))?;
