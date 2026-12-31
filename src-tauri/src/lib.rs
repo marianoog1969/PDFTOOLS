@@ -888,12 +888,18 @@ fn validar_pdfs(rutas: Vec<String>) -> Vec<ResultadoValidacion> {
 
 /// Devuelve una carpeta temporal junto al ejecutable (evita rutas de usuario con caracteres especiales).
 /// Si no es posible, cae de vuelta al temp del sistema.
+/// El programa suele estar en una carpeta de red compartida, así que el nombre lleva el equipo, el
+/// proceso y un contador: dos equipos (o dos operaciones a la vez) nunca usan la misma carpeta.
 fn dir_temp_local(sufijo: &str) -> PathBuf {
+    static CONTADOR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let base = std::env::current_exe()
         .ok()
         .and_then(|e| e.parent().map(|p| p.to_path_buf()))
         .unwrap_or_else(std::env::temp_dir);
-    base.join(format!("pdftool_tmp_{}_{}", sufijo, std::process::id()))
+    let equipo: String = std::env::var("COMPUTERNAME").unwrap_or_default()
+        .chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+    let n = CONTADOR.fetch_add(1, Ordering::Relaxed);
+    base.join(format!("pdftool_tmp_{}_{}_{}_{}", sufijo, equipo, std::process::id(), n))
 }
 
 /// Borra una carpeta temporal con reintentos: en Windows, justo tras matar un
@@ -911,22 +917,38 @@ fn limpiar_dir_temp(dir: &std::path::Path) {
     }
 }
 
-/// Borra carpetas temporales huérfanas de ejecuciones anteriores (p. ej. tras un
-/// cierre inesperado de la app o una versión previa con este bug) que puedan
-/// quedar junto al ejecutable. Se llama una vez al arrancar.
+/// Tiempo sin cambios a partir del cual una carpeta temporal se considera abandonada.
+const HORAS_TEMPORAL_HUERFANO: u64 = 24;
+
+/// Momento del último cambio en una carpeta temporal: el suyo o el de cualquiera de sus archivos.
+fn ultimo_cambio(dir: &std::path::Path) -> Option<std::time::SystemTime> {
+    let mut t = fs::metadata(dir).and_then(|m| m.modified()).ok()?;
+    for e in fs::read_dir(dir).ok()? {
+        t = t.max(e.and_then(|e| e.metadata()).and_then(|m| m.modified()).ok()?);
+    }
+    Some(t)
+}
+
+/// Borra carpetas temporales huérfanas de ejecuciones anteriores (p. ej. tras un cierre inesperado)
+/// que puedan quedar junto al ejecutable. Se llama una vez al arrancar.
+/// Solo se borran las que llevan un día entero sin cambios: la carpeta es compartida y las recientes
+/// pueden ser de una operación en marcha en otro equipo. Ante la duda, no se borra.
 fn limpiar_temporales_huerfanos() {
     let Some(dir_exe) = std::env::current_exe().ok().and_then(|e| e.parent().map(|p| p.to_path_buf())) else { return };
-    let Ok(entradas) = fs::read_dir(&dir_exe) else { return };
-    let pid_propio = std::process::id();
+    limpiar_huerfanos_en(&dir_exe, std::time::SystemTime::now());
+}
+
+fn limpiar_huerfanos_en(base: &std::path::Path, ahora: std::time::SystemTime) {
+    let Ok(entradas) = fs::read_dir(base) else { return };
     for entrada in entradas.filter_map(|e| e.ok()) {
-        let nombre = entrada.file_name();
-        let nombre = nombre.to_string_lossy();
-        if !nombre.starts_with("pdftool_tmp_") { continue; }
-        // No tocar la carpeta de esta misma instancia si por lo que sea ya existiera.
-        if nombre.ends_with(&format!("_{}", pid_propio)) { continue; }
-        if entrada.path().is_dir() {
-            let _ = fs::remove_dir_all(entrada.path());
-        }
+        if !entrada.file_name().to_string_lossy().starts_with("pdftool_tmp_") { continue; }
+        let ruta = entrada.path();
+        if !ruta.is_dir() { continue; }
+        let abandonada = ultimo_cambio(&ruta)
+            .and_then(|t| ahora.duration_since(t).ok())
+            .map(|d| d.as_secs() > HORAS_TEMPORAL_HUERFANO * 3600)
+            .unwrap_or(false);
+        if abandonada { let _ = fs::remove_dir_all(&ruta); }
     }
 }
 
@@ -989,8 +1011,15 @@ fn parsear_rango(rango: &str, total: u32) -> Result<Vec<u32>, String> {
     Ok(paginas)
 }
 
+/// En segundo plano: un comando síncrono se ejecuta en el hilo de la ventana, que se quedaría
+/// congelada y no atendería «Cancelar» hasta terminar.
 #[tauri::command]
-fn extraer_paginas(app: tauri::AppHandle, entrada: String, rango: String, salida: String) -> Result<(), String> {
+async fn extraer_paginas(app: tauri::AppHandle, entrada: String, rango: String, salida: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || extraer_paginas_sync(app, entrada, rango, salida))
+        .await.map_err(|e| format!("Error interno al extraer: {}", e))?
+}
+
+fn extraer_paginas_sync(app: tauri::AppHandle, entrada: String, rango: String, salida: String) -> Result<(), String> {
     let ruta_gs = ruta_util("gs/bin/gswin64c.exe")?;
     let estado = app.state::<EstadoApp>();
     if esta_cancelado(&estado) { return Err("Operación cancelada".into()); }
@@ -1028,7 +1057,7 @@ fn extraer_paginas(app: tauri::AppHandle, entrada: String, rango: String, salida
             .spawn()
             .map_err(|e| format!("Error lanzando Ghostscript: {}", e))?;
 
-        let status = ejecutar_con_cancelacion(child, &estado)?;
+        let status = ejecutar_con_cancelacion(child, &estado).inspect_err(|_| limpiar_dir_temp(&dir_tmp))?;
         if !status.success() {
             limpiar_dir_temp(&dir_tmp);
             return Err(format!("Ghostscript falló al extraer páginas {}-{}", inicio, fin));
@@ -1428,8 +1457,14 @@ struct ProgresoDividir {
 /// (1-indexados, inclusive). Cada tramo se escribe directamente como PDF
 /// independiente junto al archivo de origen; si el nombre ya existe, se le
 /// añade un sufijo numérico para no sobrescribir nada en silencio.
+/// En segundo plano, para no congelar la ventana y poder cancelar.
 #[tauri::command]
-fn dividir_pdf(app: tauri::AppHandle, entrada: String, rangos: Vec<(u32, u32)>) -> Result<Vec<String>, String> {
+async fn dividir_pdf(app: tauri::AppHandle, entrada: String, rangos: Vec<(u32, u32)>) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || dividir_pdf_sync(app, entrada, rangos))
+        .await.map_err(|e| format!("Error interno al dividir: {}", e))?
+}
+
+fn dividir_pdf_sync(app: tauri::AppHandle, entrada: String, rangos: Vec<(u32, u32)>) -> Result<Vec<String>, String> {
     let ruta_gs = ruta_util("gs/bin/gswin64c.exe")?;
     let estado = app.state::<EstadoApp>();
     if esta_cancelado(&estado) { return Err("Operación cancelada".into()); }
@@ -1469,8 +1504,10 @@ fn dividir_pdf(app: tauri::AppHandle, entrada: String, rangos: Vec<(u32, u32)>) 
             .spawn()
             .map_err(|e| format!("Error lanzando Ghostscript: {}", e))?;
 
-        let status = ejecutar_con_cancelacion(child, &estado)?;
+        // Si se cancela o falla, no dejar a medias la parte que se estaba escribiendo
+        let status = ejecutar_con_cancelacion(child, &estado).inspect_err(|_| { let _ = fs::remove_file(&destino); })?;
         if !status.success() {
+            let _ = fs::remove_file(&destino);
             return Err(format!("Ghostscript falló al dividir las páginas {}-{}", inicio, fin));
         }
         generados.push(destino.to_string_lossy().to_string());
@@ -2306,4 +2343,31 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error al ejecutar la aplicación");
+}
+
+#[cfg(test)]
+mod pruebas_temporales {
+    use super::*;
+    use std::time::{Duration, SystemTime};
+
+    #[test]
+    fn carpetas_temporales_distintas() {
+        assert_ne!(dir_temp_local("ocr"), dir_temp_local("ocr"));
+    }
+
+    #[test]
+    fn solo_se_borran_las_abandonadas() {
+        let base = std::env::temp_dir().join(format!("prueba_huerfanos_{}", std::process::id()));
+        let (tmp, otra) = (base.join("pdftool_tmp_ocr_OTRO-PC_1234_0"), base.join("logs"));
+        for d in [&tmp, &otra] { fs::create_dir_all(d).unwrap(); fs::write(d.join("a.png"), b"x").unwrap(); }
+        let ahora = SystemTime::now();
+        limpiar_huerfanos_en(&base, ahora + Duration::from_secs(3600));
+        assert!(tmp.exists(), "una operación reciente de otro equipo no se toca");
+        limpiar_huerfanos_en(&base, ahora - Duration::from_secs(3600));
+        assert!(tmp.exists(), "con el reloj desajustado no se borra");
+        limpiar_huerfanos_en(&base, ahora + Duration::from_secs(25 * 3600));
+        assert!(!tmp.exists(), "abandonada hace más de un día: se borra");
+        assert!(otra.exists(), "lo que no es temporal de la app no se toca");
+        let _ = fs::remove_dir_all(&base);
+    }
 }

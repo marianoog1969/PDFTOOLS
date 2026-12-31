@@ -1,5 +1,12 @@
 # Changelog — PDF Tool
 
+## 3.14.1
+- Corregido: **al abrir la app se borraban las carpetas temporales de otros equipos** cuando el programa está en una carpeta de red, y podía cortar un OCR u otra operación en marcha. Ahora cada operación usa una carpeta propia (con el nombre del equipo) y al arrancar solo se borran las que llevan más de 24 horas sin cambios.
+- Corregido: **«Tachar» dejaba dentro del PDF el valor de los campos de formulario** de la página tachada. Ahora se quitan (también los datos XFA). Si un campo se repite en una página sin tachar, se conserva allí.
+- Corregido: **al cerrar la app solo se avisaba de los cambios sin guardar de la pestaña activa**. Ahora cuentan todas y el aviso dice qué documentos son.
+- Corregido: **Extraer y Dividir congelaban la ventana** y «Cancelar» no respondía. Al cancelar Dividir se borra la parte que quedaba a medias.
+- Manual: la portada muestra la versión correcta.
+
 ## 3.14.0
 - **Sellos** (Visor → Anotar → «Sello»): APROBADO, NO APROBADO, RECIBIDO, REVISADO, Vº Bº, CONFORME, COMPLETADO, FINAL, BORRADOR, COPIA, PARA REVISIÓN, SOLO INFORMACIÓN, URGENTE, CONFIDENCIAL, ANULADO, FIRME AQUÍ, o uno personalizado con su color.
   - Opción «Nombre y fecha»: línea bajo el sello con tu nombre (se recuerda) y la fecha y hora.
