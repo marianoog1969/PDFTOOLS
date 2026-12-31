@@ -6,7 +6,7 @@
 use crate::anotaciones::{caja, heredado, rotacion, winansi_hex};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 // ───────────────────────── utilidades ─────────────────────────
 
@@ -227,6 +227,14 @@ pub fn redactar(entrada: &str, salida: &str, zonas: &[Zona], dpi: u32, render: &
     let paginas = doc.get_pages();
     let mut por: BTreeMap<u32, Vec<&Zona>> = BTreeMap::new();
     for z in zonas { por.entry(z.pagina).or_default().push(z); }
+    // Campos de formulario de las páginas tachadas (hay que mirarlos antes de quitar /Annots)
+    let tachadas: HashSet<ObjectId> = por.keys().filter_map(|n| paginas.get(n).copied()).collect();
+    let mut widgets: HashSet<ObjectId> = HashSet::new();
+    for id in &tachadas {
+        if let Some(Object::Array(a)) = doc.get_dictionary(*id).ok().and_then(|d| d.get(b"Annots").ok()).map(|o| resolver(&doc, o)) {
+            widgets.extend(a.iter().filter_map(|o| o.as_reference().ok()));
+        }
+    }
     for (n, lista) in por {
         let page_id = *paginas.get(&n).ok_or_else(|| format!("La página {} no existe", n))?;
         let png = render(entrada, n, dpi.clamp(100, 400))?;
@@ -262,10 +270,54 @@ pub fn redactar(entrada: &str, salida: &str, zonas: &[Zona], dpi: u32, render: &
         p.set("Rotate", Object::Integer(0));
     }
     // fuera restos que pudieran contener el texto tachado
+    quitar_campos(&mut doc, &tachadas, &widgets);
     let raiz = doc.trailer.get(b"Root").ok().and_then(|o| o.as_reference().ok());
     if let Some(r) = raiz { if let Ok(Object::Dictionary(c)) = doc.get_object_mut(r) { c.remove(b"StructTreeRoot"); c.remove(b"MarkInfo"); c.remove(b"Metadata"); } }
     doc.prune_objects();
     guardar(&mut doc, salida)
+}
+
+/// Quita del formulario los campos que estaban en las páginas tachadas. Esas páginas ya son una
+/// imagen, pero el formulario (/AcroForm) seguiría guardando el valor escrito en cada campo.
+/// Un campo repetido en páginas sin tachar se conserva: su valor sigue a la vista allí.
+fn quitar_campos(doc: &mut Document, paginas: &HashSet<ObjectId>, widgets: &HashSet<ObjectId>) {
+    let Some(raiz) = raiz_id(doc) else { return };
+    let Some(ac) = doc.get_dictionary(raiz).ok().and_then(|c| c.get(b"AcroForm").ok()).cloned() else { return };
+    let Some(mut form) = dic(doc, &ac).cloned() else { return };
+    let campos = match form.get(b"Fields").ok().map(|o| resolver(doc, o)) { Some(Object::Array(a)) => a.clone(), _ => vec![] };
+    let mut vistos = HashSet::new();
+    let quedan: Vec<Object> = campos.into_iter().filter(|c| conservar_campo(doc, c, paginas, widgets, &mut vistos)).collect();
+    // XFA repite los datos de todo el formulario en un XML aparte
+    form.remove(b"XFA");
+    // orden de cálculo: puede apuntar a campos quitados
+    form.remove(b"CO");
+    if quedan.is_empty() {
+        if let Ok(Object::Dictionary(c)) = doc.get_object_mut(raiz) { c.remove(b"AcroForm"); }
+        return;
+    }
+    form.set("Fields", Object::Array(quedan));
+    match ac {
+        Object::Reference(id) => { doc.objects.insert(id, Object::Dictionary(form)); }
+        _ => if let Ok(Object::Dictionary(c)) = doc.get_object_mut(raiz) { c.set("AcroForm", Object::Dictionary(form)); }
+    }
+}
+
+/// `false` si el campo (o todos sus hijos) estaba en una página tachada. Actualiza /Kids por el camino.
+fn conservar_campo(doc: &mut Document, campo: &Object, paginas: &HashSet<ObjectId>, widgets: &HashSet<ObjectId>, vistos: &mut HashSet<ObjectId>) -> bool {
+    let Ok(id) = campo.as_reference() else { return true };
+    if !vistos.insert(id) { return true; }
+    let Ok(d) = doc.get_dictionary(id) else { return false };
+    let hijos = match d.get(b"Kids").ok().map(|o| resolver(doc, o)) { Some(Object::Array(a)) if !a.is_empty() => a.clone(), _ => {
+        let en_tachada = d.get(b"P").ok().and_then(|o| o.as_reference().ok()).map(|p| paginas.contains(&p)).unwrap_or(false);
+        return !(en_tachada || widgets.contains(&id));
+    } };
+    let antes = hijos.len();
+    let quedan: Vec<Object> = hijos.into_iter().filter(|h| conservar_campo(doc, h, paginas, widgets, vistos)).collect();
+    if quedan.is_empty() { return false; }
+    if quedan.len() != antes {
+        if let Ok(Object::Dictionary(d)) = doc.get_object_mut(id) { d.set("Kids", Object::Array(quedan)); }
+    }
+    true
 }
 
 // ───────────────────────── metadatos ─────────────────────────
@@ -789,6 +841,74 @@ mod pruebas {
         let c2 = leer_campos(&format!("{dir}/form_ok.pdf")).unwrap();
         assert_eq!(c2.iter().find(|c| c.nombre == "nombre").unwrap().valor, "José Ángel Núñez");
         assert!(leer_campos(&format!("{dir}/form_plano.pdf")).unwrap().is_empty());
+    }
+    /// Al tachar una página, el valor de sus campos no puede quedar en el PDF; los de otras páginas sí.
+    #[test]
+    fn tachar_quita_campos_de_formulario() {
+        let mut doc = Document::with_version("1.5");
+        let (pags, p1, p2, form) = (doc.new_object_id(), doc.new_object_id(), doc.new_object_id(), doc.new_object_id());
+        let campo = |doc: &mut Document, nombre: Option<&str>, valor: Option<&str>, pag: Option<ObjectId>| -> ObjectId {
+            let mut d = Dictionary::new();
+            d.set("FT", Object::Name(b"Tx".to_vec()));
+            if let Some(n) = nombre { d.set("T", Object::string_literal(n)); }
+            if let Some(v) = valor { d.set("V", Object::string_literal(v)); }
+            if let Some(p) = pag {
+                d.set("Subtype", Object::Name(b"Widget".to_vec()));
+                d.set("Rect", Object::Array(vec![50.into(), 700.into(), 250.into(), 720.into()]));
+                // «P» es opcional: solo lo llevan los de la segunda página
+                if p == p2 { d.set("P", Object::Reference(p)); }
+            }
+            doc.add_object(Object::Dictionary(d))
+        };
+        let suelto = campo(&mut doc, Some("dni"), Some("SECRETO-A"), Some(p1));
+        let hijo = campo(&mut doc, None, None, Some(p1));
+        let padre = campo(&mut doc, Some("nombre"), Some("SECRETO-B"), None);
+        let (rep1, rep2) = (campo(&mut doc, None, None, Some(p1)), campo(&mut doc, None, None, Some(p2)));
+        let repetido = campo(&mut doc, Some("repetido"), Some("VISIBLE-C"), None);
+        let otro = campo(&mut doc, Some("otro"), Some("VISIBLE-D"), Some(p2));
+        for (p, hijos) in [(padre, vec![hijo]), (repetido, vec![rep1, rep2])] {
+            for h in &hijos { if let Ok(Object::Dictionary(d)) = doc.get_object_mut(*h) { d.set("Parent", Object::Reference(p)); } }
+            if let Ok(Object::Dictionary(d)) = doc.get_object_mut(p) { d.set("Kids", Object::Array(hijos.into_iter().map(Object::Reference).collect())); }
+        }
+        let xfa = doc.add_object(Stream::new(Dictionary::new(), b"<x>SECRETO-A</x>".to_vec()));
+        for (p, annots) in [(p1, vec![suelto, hijo, rep1]), (p2, vec![rep2, otro])] {
+            let mut d = Dictionary::new();
+            d.set("Type", Object::Name(b"Page".to_vec()));
+            d.set("Parent", Object::Reference(pags));
+            d.set("MediaBox", Object::Array(vec![0.into(), 0.into(), 595.into(), 842.into()]));
+            d.set("Annots", Object::Array(annots.into_iter().map(Object::Reference).collect()));
+            doc.objects.insert(p, Object::Dictionary(d));
+        }
+        let mut d = Dictionary::new();
+        d.set("Type", Object::Name(b"Pages".to_vec()));
+        d.set("Kids", Object::Array(vec![Object::Reference(p1), Object::Reference(p2)]));
+        d.set("Count", Object::Integer(2));
+        doc.objects.insert(pags, Object::Dictionary(d));
+        let mut d = Dictionary::new();
+        d.set("Fields", Object::Array([suelto, padre, repetido, otro].map(Object::Reference).to_vec()));
+        d.set("XFA", Object::Reference(xfa));
+        doc.objects.insert(form, Object::Dictionary(d));
+        let mut d = Dictionary::new();
+        d.set("Type", Object::Name(b"Catalog".to_vec()));
+        d.set("Pages", Object::Reference(pags));
+        d.set("AcroForm", Object::Reference(form));
+        let raiz = doc.add_object(Object::Dictionary(d));
+        doc.trailer.set("Root", Object::Reference(raiz));
+
+        let base = std::env::temp_dir().join(format!("prueba_tachar_{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let (ent, sal) = (base.join("e.pdf").to_string_lossy().into_owned(), base.join("s.pdf").to_string_lossy().into_owned());
+        doc.save(&ent).unwrap();
+        let zonas = vec![Zona { pagina: 1, x: 0.0, y: 0.0, w: 1.0, h: 0.2 }];
+        redactar(&ent, &sal, &zonas, 100, &|r, p, d| crate::render::pagina(r, p, d)).unwrap();
+
+        let bytes = std::fs::read(&sal).unwrap();
+        let tiene = |t: &str| bytes.windows(t.len()).any(|w| w == t.as_bytes());
+        assert!(!tiene("SECRETO"), "el valor tachado sigue en el archivo");
+        assert!(tiene("VISIBLE-C") && tiene("VISIBLE-D"));
+        let nombres: Vec<String> = leer_campos(&sal).unwrap().into_iter().map(|c| c.nombre).collect();
+        assert!(nombres.contains(&"repetido".to_string()) && nombres.contains(&"otro".to_string()), "{nombres:?}");
+        let _ = std::fs::remove_dir_all(&base);
     }
     #[test]
     fn anchos() { assert!((ancho_texto("Hello", 10.0) - 22.78).abs() < 0.1); }

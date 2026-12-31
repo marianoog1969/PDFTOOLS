@@ -65,6 +65,7 @@ export default function App() {
   const [recientes, setRecientes] = useState<string[]>(() => { try { const v = JSON.parse(localStorage.getItem("pdftool_recientes") ?? "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string").slice(0, 8) : []; } catch { return []; } });
   const [tema, setTema] = useState<"claro" | "oscuro">(() => { let g: string | null = null; try { g = localStorage.getItem("pdftool_tema"); } catch { /* sin almacenamiento */ } if (g === "oscuro" || g === "claro") return g; try { return window.matchMedia("(prefers-color-scheme: dark)").matches ? "oscuro" : "claro"; } catch { return "claro"; } });
   const [verAtajos, setVerAtajos] = useState(false);
+  const [sinGuardar, setSinGuardar] = useState<string[]>([]);
   const [estadoVisor, setEstadoVisor] = useState<{ ruta: string; nombre: string; paginas: number; cambios: boolean; modo: string } | null>(null);
   const [impresion, setImpresion] = useState<Omit<PropsImprimir, "cerrar" | "registrar"> | null>(null);
   const [ultimaSalida, setUltimaSalida] = useState<string | null>(null);
@@ -345,11 +346,11 @@ export default function App() {
   // Interceptar cierre de ventana: avisa si hay una operación en curso o cambios sin guardar en el visor
   useEffect(() => {
     const p = listen("close-requested", () => {
-      if (algoProcesando || estadoVisor?.cambios) { setDialogoCierre(true); }
+      if (algoProcesando || sinGuardar.length > 0) { setDialogoCierre(true); }
       else { invoke("cerrar_ventana"); }
     });
     return () => { p.then((c) => c()); };
-  }, [algoProcesando, estadoVisor?.cambios]);
+  }, [algoProcesando, sinGuardar.length]);
 
 
   useEffect(() => {
@@ -617,7 +618,7 @@ export default function App() {
           rutaDisponible={rutaDisponible} rutaConSufijo={rutaConSufijo} nombreArchivo={nombreArchivo}
           log={anotar} manejarError={manejarErrorGs}
           historial={(operacion, archivo, resultado) => guardarEnHistorial({ operacion, archivos: [archivo], resultado, ok: true })}
-          recientes={recientes} infoRecientes={infoRecientes} alAbrir={anadirReciente} alEstado={setEstadoVisor} imprimir={(r, c, pags) => pedirImpresion(r, c, pags)} alGenerar={(r) => { setUltimaSalida(r); anadirReciente(r); }} abrirReciente={(r) => abrirEnVisor([r])} borrarRecientes={borrarRecientes}
+          recientes={recientes} infoRecientes={infoRecientes} alAbrir={anadirReciente} alEstado={setEstadoVisor} alSinGuardar={setSinGuardar} imprimir={(r, c, pags) => pedirImpresion(r, c, pags)} alGenerar={(r) => { setUltimaSalida(r); anadirReciente(r); }} abrirReciente={(r) => abrirEnVisor([r])} borrarRecientes={borrarRecientes}
         />
       </div>
       {(() => {
@@ -636,7 +637,7 @@ export default function App() {
             {avisoUtilsAbierto && (
               <div className="aviso-utils-det">
                 <ul>
-                  {faltaGs && <li><b>Ghostscript</b> (visor de páginas, Combinar, Comprimir, OCR y búsqueda): <code>UTILS\gs\bin\gswin64c.exe</code></li>}
+                  {faltaGs && <li><b>Ghostscript</b> (Combinar, Comprimir, Extraer, Dividir, OCR y búsqueda de texto; ver páginas y anotar ya funcionan sin él): <code>UTILS\gs\bin\gswin64c.exe</code></li>}
                   {faltaTess && <li><b>Tesseract</b> (solo OCR): <code>UTILS\tesseract\tesseract.exe</code></li>}
                 </ul>
                 <div className="aviso-utils-ruta">Cópialos en <code>{utils.carpeta_local || "UTILS junto al programa"}</code>{utils.carpeta_red ? <> o en la carpeta de red <code>{utils.carpeta_red}</code></> : null}, y reinicia la aplicación.</div>
@@ -806,12 +807,13 @@ export default function App() {
       {dialogoCierre && (
         <div className="superposicion">
           <div className="dialogo">
-            <h4>{algoProcesando ? "Hay una operación en curso" : "Tienes un orden de páginas sin guardar"}</h4>
+            <h4>{algoProcesando ? "Hay una operación en curso" : "Tienes cambios sin guardar"}</h4>
             <p>
               {algoProcesando
                 ? "Si cierras ahora, el proceso se interrumpirá y el archivo puede quedar incompleto."
-                : "Si cierras ahora, perderás el nuevo orden de páginas que no has guardado en «Reordenar páginas»."}
+                : `Si cierras ahora, perderás los cambios de páginas o las anotaciones de ${sinGuardar.length === 1 ? "este documento" : `estos ${sinGuardar.length} documentos`}:`}
             </p>
+            {!algoProcesando && <p><strong>{sinGuardar.slice(0, 5).join(", ")}{sinGuardar.length > 5 ? "…" : ""}</strong></p>}
             <p className="aviso-pequeno" style={{ marginTop: 8 }}>Pulsa Escape para volver.</p>
             <div className="botones-dialogo">
               <button className="secundario" onClick={() => setDialogoCierre(false)}>Volver</button>

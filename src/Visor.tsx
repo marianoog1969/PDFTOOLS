@@ -48,6 +48,7 @@ interface Props {
   abrirReciente: (ruta: string) => void;
   borrarRecientes: () => void;
   alEstado?: (e: { ruta: string; nombre: string; paginas: number; cambios: boolean; modo: string } | null) => void;
+  alSinGuardar?: (nombres: string[]) => void; // documentos con cambios sin guardar, en CUALQUIER pestaña
   imprimir?: (ruta: string, conCambios: boolean, paginas?: string) => void;
 }
 
@@ -55,6 +56,7 @@ interface Acierto { pagina: number; cuenta: number; fragmento: string; }
 interface Busqueda { q: string; cargando: boolean; hayTexto: boolean; aciertos: Acierto[]; error?: string; }
 
 const ident = (n: number): PagOrg[] => Array.from({ length: n }, (_, i) => ({ id: i + 1, origen: i + 1, rot: 0 }));
+const sinGuardar = (d: Doc) => hayCambios(d) || d.anot.length > 0;
 const hayCambios = (d: Doc) => d.paginas.length !== d.total || d.paginas.some((p, i) => p.origen !== i + 1 || p.rot !== 0 || !!p.fuente);
 let idBlanca = 100000;
 
@@ -432,6 +434,12 @@ export default function Visor(P: Props) {
     P.alEstado?.(doc ? { ruta: doc.ruta, nombre: P.nombreArchivo(doc.ruta), paginas: doc.paginas.length, cambios: hayCambios(doc) || doc.anot.length > 0, modo: doc.modo } : null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc?.ruta, doc?.paginas.length, doc?.anot.length, doc?.modo, doc && hayCambios(doc)]);
+  // Aviso al cerrar la app: cuentan todas las pestañas, no solo la activa
+  const pendientes = docs.filter(sinGuardar).map((d) => P.nombreArchivo(d.ruta));
+  useEffect(() => {
+    P.alSinGuardar?.(pendientes);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendientes.join("\n")]);
   useEffect(() => {
     const f = (e: Event) => {
       const a = (e as CustomEvent<string>).detail;

@@ -40,7 +40,10 @@ export default function Extraer({ ctx }: PropsZona) {
       setEstado("hecho"); registrar("ok", `Generado: ${salida}`);
       ctx.guardarEnHistorial({ operacion: "extraer", archivos: [entrada], resultado: salida, ok: true });
       ctx.abrirResultado(salida);
-    } catch (e) { setEstado("error"); ctx.manejarError(e); }
+    } catch (e) {
+      setEstado("error");
+      if (String(e).includes("Operación cancelada")) registrar("info", "Extracción cancelada"); else ctx.manejarError(e);
+    }
   }
 
   return (
